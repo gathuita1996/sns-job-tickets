@@ -1,8 +1,8 @@
 // Customer receipts: everything about making one and sending it that is not on-screen. Plain logic -- the database
 // client and the PDF writer are passed in or imported lazily -- so it can be tested without a browser.
 import { dayNumberOfKey, eatDayNumber, eatYear2, formatEatDate, formatEatTime } from './eat.js'
-import { SUBSCRIPTION_DAYS, paymentExpiryKey } from './subscription.js'
-import { formatReceiptMoney, receiptFileName, subscriptionSentence } from './receiptText.js'
+import { SUBSCRIPTION_DAYS, paymentExpiryKey, suggestExpiry } from './subscription.js'
+import { ROUTER_RESTART_NOTE, formatReceiptMoney, receiptFileName, subscriptionSentence } from './receiptText.js'
 import { mapReceipt } from './mappers.js'
 
 export const RECEIPT_BUCKET = 'customer-receipts'
@@ -73,16 +73,29 @@ export function checkExpiry(paidAt, input) {
 
 // ---- the receipt and the message -----------------------------------------------------------------------------------
 // What the layout needs, from a stored receipt or from a payment not yet saved. `expiresOn` is the Kenya date the
-// subscription runs through ("2026-12-21"); without one it is the payment date plus the days.
-export function receiptModel({ customerName, paidAt, amount, code, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn }) {
-  return { customerName, paidAt: new Date(paidAt), amount: Number(amount), code, receiptNo, days, expiresOn: expiresOn || paymentExpiryKey(paidAt, days) }
+// subscription runs through ("2026-12-21"); without one it is the payment date plus the days. `expired` is true when the
+// subscription had already run out when they paid, which adds the line asking them to restart the router.
+export function receiptModel({ customerName, paidAt, amount, code, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn, expired = false }) {
+  return { customerName, paidAt: new Date(paidAt), amount: Number(amount), code, receiptNo, days, expiresOn: expiresOn || paymentExpiryKey(paidAt, days), expired: expired === true }
 }
 export function modelFromReceipt(r) {
-  return receiptModel({ customerName: r.customerName, paidAt: r.paidAt, amount: r.amount, code: r.mpesaCode, receiptNo: r.receiptNo, days: r.daysCovered, expiresOn: r.expiresOn })
+  return receiptModel({ customerName: r.customerName, paidAt: r.paidAt, amount: r.amount, code: r.mpesaCode, receiptNo: r.receiptNo, days: r.daysCovered, expiresOn: r.expiresOn, expired: r.wasExpired })
+}
+
+// Had the customer's subscription run out (were they Inactive) when they made this payment? Worked out from the receipts
+// already sent to them (any order); only payments made before this one count.
+//   true  : their last subscription ended before the payment day (they were Inactive)
+//   false : they paid early, on or before their expiry date
+//   null  : no earlier receipt is in the system, so it cannot be told -- the person sending the receipt is asked
+export function expiredAtPayment(paidAt, receipts) {
+  const s = suggestExpiry({ paidAt, receipts })
+  if (s.previousKey == null) return null
+  const prev = dayNumberOfKey(s.previousKey)
+  return prev < eatDayNumber(paidAt)
 }
 
 // The WhatsApp message that goes with the receipt: the facts in words, and the link to the PDF.
-export function buildWhatsAppMessage({ firstName, amount, code, paidAt, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn, link }) {
+export function buildWhatsAppMessage({ firstName, amount, code, paidAt, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn, expired = false, link }) {
   return [
     `Hello ${String(firstName || '').trim() || 'there'},`,
     '',
@@ -92,6 +105,7 @@ export function buildWhatsAppMessage({ firstName, amount, code, paidAt, receiptN
     link,
     '',
     subscriptionSentence(days, expiresOn || paymentExpiryKey(paidAt, days)),
+    ...(expired === true ? ['', ROUTER_RESTART_NOTE] : []),
     '',
     'Swahili Net Solution',
     'Fast. Reliable. Always Connected.',
@@ -135,6 +149,11 @@ export async function uploadReceiptPdf(client, pdfBytes, path) {
   if (error) throw new ReceiptError('upload_failed', 'The receipt could not be uploaded, so it was not sent. Check the internet connection and try again.')
 }
 
+function isMissingColumn(error, column) {
+  const text = `${(error && error.message) || ''} ${(error && error.details) || ''}`
+  return Boolean(error) && (error.code === 'PGRST204' || error.code === '42703') && text.includes(column)
+}
+
 function explainSaveError(error) {
   const text = `${(error && error.message) || ''} ${(error && error.details) || ''}`
   if (error && (error.code === '23505' || /duplicate key/i.test(text))) {
@@ -154,14 +173,15 @@ function explainSaveError(error) {
 //   payment  : the result of parseMpesaMessage (code, amount, paidAt, payerName, account, message)
 //   expiresOn: the date the subscription runs through, "2026-12-21" (the payment date + days when not given)
 //   file     : { path, link } from planReceiptFile (made here when not given)
+//   expired  : true when the subscription had run out when they paid (the receipt then asks them to restart the router)
 // Returns { receipt (as the app holds it), link, pdf }.
-export async function issueReceipt({ client, customer, payment, receiptNo, expiresOn, file, now = new Date(), days = SUBSCRIPTION_DAYS }) {
+export async function issueReceipt({ client, customer, payment, receiptNo, expiresOn, expired = false, file, now = new Date(), days = SUBSCRIPTION_DAYS }) {
   const customerName = customerDisplayName(customer)
   const expires = expiresOn || paymentExpiryKey(payment.paidAt, days)
   const checked = checkExpiry(payment.paidAt, expires)
   if (!checked.ok) throw new ReceiptError('bad_expiry', checked.error)
   const { path, link } = file || planReceiptFile(client, receiptNo)
-  const model = receiptModel({ customerName, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo, days, expiresOn: expires })
+  const model = receiptModel({ customerName, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo, days, expiresOn: expires, expired })
   const pdf = await makeReceiptPdf(model, { createdAt: now, subject: `Payment ${payment.code}` })
   await uploadReceiptPdf(client, pdf, path)
 
@@ -180,8 +200,15 @@ export async function issueReceipt({ client, customer, payment, receiptNo, expir
     mpesa_message: payment.message || null,
     file_path: path,
     sent_via: 'whatsapp',
+    was_expired: expired === true,
   }
-  const { data, error } = await client.from('customer_receipts').insert(row).select().single()
+  let { data, error } = await client.from('customer_receipts').insert(row).select().single()
+  // a database that has not had update 54 yet has no was_expired column: save the receipt without it (the PDF already
+  // carries the line, only a later copy made again from the row would leave it out)
+  if (error && isMissingColumn(error, 'was_expired')) {
+    const { was_expired, ...rest } = row
+    ;({ data, error } = await client.from('customer_receipts').insert(rest).select().single())
+  }
   if (error || !data) {
     try { await client.storage.from(RECEIPT_BUCKET).remove([path]) } catch { /* the copy is harmless if it cannot be removed */ }
     throw explainSaveError(error)
@@ -207,7 +234,7 @@ export async function linkForReceipt(client, receipt) {
 
 // The message to send again for an earlier receipt.
 export function messageForReceipt(customer, receipt, link) {
-  return buildWhatsAppMessage({ firstName: customer && customer.firstName, amount: receipt.amount, code: receipt.mpesaCode, paidAt: receipt.paidAt, receiptNo: receipt.receiptNo, days: receipt.daysCovered, expiresOn: receipt.expiresOn, link })
+  return buildWhatsAppMessage({ firstName: customer && customer.firstName, amount: receipt.amount, code: receipt.mpesaCode, paidAt: receipt.paidAt, receiptNo: receipt.receiptNo, days: receipt.daysCovered, expiresOn: receipt.expiresOn, expired: receipt.wasExpired, link })
 }
 
 // Deletes a receipt, which switches that subscription off again unless another receipt still covers the customer. The

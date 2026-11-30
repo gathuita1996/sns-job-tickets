@@ -35,3 +35,8 @@ export function subscriptionSentence(days = SUBSCRIPTION_DAYS, expiresOn) {
   const date = formatDayKey(expiresOn)
   return date ? `Your internet subscription is valid for ${days} ${days === 1 ? 'day' : 'days'} and expires on ${date}.` : subscriptionNote(days)
 }
+
+// The line for a customer whose subscription had already run out (gone Inactive) when they paid: the router has to be
+// restarted before the internet comes back. It is left out when they paid early, before the expiry date, because their
+// connection never went off.
+export const ROUTER_RESTART_NOTE = 'Your subscription had expired. Please restart your router by switching it off and back on once you receive this receipt.'

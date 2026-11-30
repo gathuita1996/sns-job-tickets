@@ -11,7 +11,7 @@ import { HELVETICA, HELVETICA_BOLD } from './pdfMetrics.js'
 import { WATERMARK_PATHS } from './receiptWatermark.js'
 import { formatEatDateTime } from './eat.js'
 import { SUBSCRIPTION_DAYS, paymentExpiryKey } from './subscription.js'
-import { expiryNote, formatReceiptMoney, subscriptionNote } from './receiptText.js'
+import { ROUTER_RESTART_NOTE, expiryNote, formatReceiptMoney, subscriptionNote } from './receiptText.js'
 
 export { expiryNote, formatReceiptMoney, receiptFileName, subscriptionNote } from './receiptText.js'
 
@@ -115,6 +115,7 @@ export function buildReceiptLayout(m) {
   text(53, 402, 7.5, 'bold', 'NOTE', BLUE)
   text(53, 388, 10, 'bold', subscriptionNote(days))
   text(53, 373.5, 9, 'regular', expiryNote(m.expiresOn || paymentExpiryKey(m.paidAt, days)), SOFT_TEXT)
+  if (m.expired) text(53, 350, 9, 'bold', fitText('bold', 9, ROUTER_RESTART_NOTE, 515), ORANGE)
 
   // ---- footer
   rect(34.56, 108.26, 543, 0.96, BLUE)

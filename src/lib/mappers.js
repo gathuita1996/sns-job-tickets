@@ -376,6 +376,7 @@ export function mapReceipt(row) {
     // the Kenya date the subscription runs through ("2026-12-21"); a row that has none yet gets it from the end moment
     expiresOn: row.expires_on ? String(row.expires_on).slice(0, 10) : (row.valid_until ? eatDateKey(new Date(new Date(row.valid_until).getTime() - 1)) : null),
     daysCovered: Number(row.days_covered) || 30,
+    wasExpired: row.was_expired === true,        // the subscription had run out when they paid (the receipt asks for a router restart)
     payerName: row.payer_name || '',
     accountRef: row.account_ref || '',
     mpesaMessage: row.mpesa_message || '',
