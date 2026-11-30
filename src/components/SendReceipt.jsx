@@ -8,7 +8,7 @@ import { addDaysToKey, eatDateKey, endOfDayKey, formatDayKey, formatEatDate, for
 import { SUBSCRIPTION_DAYS, describeSubscription, groupReceipts, subscriptionOf, suggestExpiry } from '../lib/subscription'
 import { formatWhatsappNumber, whatsappNumber } from '../lib/phone'
 import { openPendingWindow } from '../lib/whatsapp'
-import { MAX_EXPIRY_DAYS, buildWhatsAppMessage, checkExpiry, checkReceiptNo, customerDisplayName, issueReceipt, namesAlike, planReceiptFile, receiptModel, suggestReceiptNo, whatsappUrl } from '../lib/receipts'
+import { MAX_EXPIRY_DAYS, buildWhatsAppMessage, checkExpiry, checkReceiptNo, customerDisplayName, expiredAtPayment, issueReceipt, namesAlike, planReceiptFile, receiptModel, suggestReceiptNo, whatsappUrl } from '../lib/receipts'
 import { formatReceiptMoney, receiptFileName } from '../lib/receiptText'
 import { RECEIPT_TEMPLATE, renderTemplate, templateParams } from '../lib/whatsappTemplate'
 import { sendReceiptViaApi } from '../lib/whatsappApi'
@@ -44,6 +44,7 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
   const [expiresOn, setExpiresOn] = useState('')         // the date the subscription runs through, "2026-12-21"
   const [suggestion, setSuggestion] = useState(null)     // what suggestExpiry worked out for this payment
   const [expiryError, setExpiryError] = useState('')
+  const [expired, setExpired] = useState(null)          // had the subscription run out when they paid? null = not known yet (asked)
   const [plan, setPlan] = useState(null)                 // where the PDF will be kept and the link to it
   const [byHand, setByHand] = useState(false)            // the person chose to open WhatsApp themselves even though sending is automatic
   const [busy, setBusy] = useState(false)
@@ -94,6 +95,7 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
     // the expiry date: 30 days after the payment, or after what the customer still had left when they paid again early
     const s = suggestExpiry({ paidAt: parsed.payment.paidAt, days: SUBSCRIPTION_DAYS, receipts: mine })
     setSuggestion(s); setExpiresOn(s.key); setExpiryError('')
+    setExpired(expiredAtPayment(parsed.payment.paidAt, mine))
     setStage('check')
   }
 
@@ -112,6 +114,7 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
     }
     const exp = checkExpiry(payment.paidAt, expiresOn)
     if (!exp.ok) { setExpiryError(exp.error); good = false }
+    if (expired == null) { setExpiryError((e) => e || 'Choose whether the subscription had expired when they paid.'); good = false }
     if (!good) return
     setReceiptNo(chk.value); setNoError(''); setExpiryError('')
     setPlan(planReceiptFile(client, chk.value))
@@ -120,8 +123,8 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
   }
 
   const sendsAutomatically = apiReady && !byHand
-  const message = useMemo(() => (payment && plan ? buildWhatsAppMessage({ firstName: customer.firstName, amount: payment.amount, code: payment.code, paidAt: payment.paidAt, receiptNo, days: SUBSCRIPTION_DAYS, expiresOn, link: plan.link }) : ''), [payment, plan, receiptNo, customer.firstName, expiresOn])
-  const model = useMemo(() => (payment ? receiptModel({ customerName: name, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo: receiptNo || '—', days: SUBSCRIPTION_DAYS, expiresOn: expiresOn || undefined }) : null), [payment, name, receiptNo, expiresOn])
+  const message = useMemo(() => (payment && plan ? buildWhatsAppMessage({ firstName: customer.firstName, amount: payment.amount, code: payment.code, paidAt: payment.paidAt, receiptNo, days: SUBSCRIPTION_DAYS, expiresOn, expired: expired === true, link: plan.link }) : ''), [payment, plan, receiptNo, customer.firstName, expiresOn, expired])
+  const model = useMemo(() => (payment ? receiptModel({ customerName: name, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo: receiptNo || '—', days: SUBSCRIPTION_DAYS, expiresOn: expiresOn || undefined, expired: expired === true }) : null), [payment, name, receiptNo, expiresOn, expired])
   // what the customer reads when it goes out automatically: the approved template with its blanks filled in
   const templateText = useMemo(() => (payment ? renderTemplate(templateParams({ firstName: customer.firstName, amount: payment.amount, code: payment.code, paidAt: payment.paidAt, receiptNo, expiresOn })) : ''), [payment, customer.firstName, receiptNo, expiresOn])
 
@@ -145,7 +148,7 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
     const automatic = sendsAutomatically
     const waiting = automatic ? null : openPendingWindow()      // opened now, inside the click, or the browser would block it
     try {
-      const out = await issueReceipt({ client, customer, payment, receiptNo, expiresOn, file: plan })
+      const out = await issueReceipt({ client, customer, payment, receiptNo, expiresOn, expired: expired === true, file: plan })
       const url = whatsappUrl(number, message)
       let made = ''
       try { made = URL.createObjectURL(new Blob([out.pdf], { type: 'application/pdf' })) } catch { made = '' }
@@ -271,6 +274,15 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
             </div>
             {warnings.map((w) => <Notice key={w.key} tone={w.tone}>{w.text}</Notice>)}
             <div style={{ display: 'grid', gap: '0.9rem' }}>
+              {mine.length === 0 ? (
+                <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+                  <legend style={{ fontWeight: 600, fontSize: '0.86rem', marginBottom: '0.4rem' }}>Had {person}'s subscription expired (Inactive) when they paid?</legend>
+                  <label className="flex items-center gap-2" style={{ fontSize: '0.86rem' }}><input type="radio" name="receipt-expired" checked={expired === true} onChange={() => setExpired(true)} /> Yes, it had expired: ask them to restart the router</label>
+                  <label className="flex items-center gap-2" style={{ fontSize: '0.86rem' }}><input type="radio" name="receipt-expired" checked={expired === false} onChange={() => setExpired(false)} /> No, they paid early (the payment date and time from the message are used)</label>
+                </fieldset>
+              ) : (
+                <p className="sns-text-soft" style={{ fontSize: '0.82rem' }}>{expired ? 'The subscription had expired when they paid, so the receipt asks them to restart the router.' : 'They paid before their expiry date, so no router restart line is added.'}</p>
+              )}
               <FormField label="Subscription expires on" htmlFor="receipt-expiry" error={expiryError ? <span role="alert">{expiryError}</span> : ''}
                 hint="The customer stays Active through the end of this day (Kenya time). It is worked out from the payment; change it only when they still had days left from before, or for any other reason you know of.">
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
