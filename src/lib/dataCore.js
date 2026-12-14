@@ -15,8 +15,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 //  match    : rows that already exist (catalogue items, places) are reused instead of duplicated
 //  profile  : columns holding a staff member; true = may never be empty
 //  fk       : columns pointing at another restored table; fkRequired = the row is skipped if the parent is missing
+//  perRow   : rows go in one at a time, and a row the database refuses is skipped and reported instead of stopping everything
+//  exportOnly : kept in the file for safekeeping and never put back by a restore
+//  personal : columns left out of the file unless "include staff personal details" is chosen (the Team sheet has its own list)
 export const TABLES = [
   { table: 'customers', sheet: 'Customers', idMap: true, sig: 'contact', profile: { recorded_by: true } },
+  // Access-point hosts (Update 54): who hosts one of our access points, with the customer's record when the host is a customer. A host that is already in the system (same serial number) is reused, never doubled, and a row the database refuses is skipped and reported.
+  { table: 'ap_hosts', sheet: 'AP Hosts', perRow: true, profile: { created_by: false }, fk: { customer_id: 'customers' },
+    match: { select: 'id,serial_number', key: (r) => String(r.serial_number || '').trim().toLowerCase() } },
   { table: 'stock_items', sheet: 'Stock Items', idMap: true, sig: 'item_code',
     match: { select: 'id,item_code', key: (r) => String(r.item_code || '').trim().toLowerCase() } },
   { table: 'places', sheet: 'Places', idMap: true, sig: 'name', profile: { created_by: true },
@@ -36,7 +42,10 @@ export const TABLES = [
   { table: 'non_working_days', sheet: 'Public Holidays', directorOnly: true, profile: { created_by: false }, match: { select: 'id,day', key: (r) => String(r.day) } },
   { table: 'leave_requests', sheet: 'Leave Requests', directorOnly: true, perRow: true, profile: { member_id: true, decided_by: false, cancelled_by: false, created_by: false } },
   { table: 'leave_adjustments', sheet: 'Leave Adjustments', directorOnly: true, profile: { member_id: true, created_by: false } },
+  // Signed copies of the Code of Conduct (Update 54): in the file for safekeeping, never put back by a restore. Each one was signed by the person it belongs to, and the system only accepts a signature from that person, so it cannot be made again from a file; after a restore, staff sign again.
+  { table: 'code_of_conduct_acceptances', sheet: 'Code of Conduct', exportOnly: true, personal: ['id_number'] },
 ]
+export const RESTORABLE = TABLES.filter((t) => !t.exportOnly)
 
 // ---- cell values -----------------------------------------------------------------------------------
 export function cellValue(v) {
@@ -81,6 +90,8 @@ const INFO = {
   leave_requests: (r, c) => ({ '(info) Staff member': c.name(r.member_id), '(info) Decided by': c.name(r.decided_by) }),
   leave_adjustments: (r, c) => ({ '(info) Staff member': c.name(r.member_id) }),
   staff_contracts: (r, c) => ({ '(info) Staff member': c.name(r.member_id) }),
+  ap_hosts: (r, c) => ({ '(info) Customer': c.customer(r.customer_id), '(info) Added by': c.name(r.created_by) }),
+  code_of_conduct_acceptances: (r, c) => ({ '(info) Staff member': c.name(r.user_id) }),
 }
 
 function addSheet(wb, sheetName, rows, infoFn, ctx) {
@@ -122,11 +133,15 @@ export function buildWorkbook(ExcelJS, data, { includePersonal = false, exported
   about.addRow(['Receipt photos', 'Not included (they stay in the system)'])
   about.addRow(['Customer receipt PDFs', 'Not included (each one is made again from its details whenever it is opened)'])
   about.addRow(['Profile pictures and bank details', 'Not included (staff add them again if the system is ever rebuilt)'])
+  about.addRow(['Signed Codes of Conduct', 'Included for safekeeping; a restore does not put them back (each one is signed by its own person)'])
   about.addRow([])
   about.addRow(['Sheet', 'Records']); about.getRow(about.rowCount).font = { bold: true }
   const profiles = (data.profiles || []).map((p) => (includePersonal ? p : Object.fromEntries(Object.entries(p).filter(([k]) => !PERSONAL_COLUMNS.includes(k)))))
   about.addRow([TEAM_SHEET, addSheet(wb, TEAM_SHEET, profiles)])
-  for (const spec of TABLES) about.addRow([spec.sheet, addSheet(wb, spec.sheet, data[spec.table] || [], INFO[spec.table], ctx)])
+  for (const spec of TABLES) {
+    const rows = (data[spec.table] || []).map((r) => (includePersonal || !spec.personal ? r : Object.fromEntries(Object.entries(r).filter(([k]) => !spec.personal.includes(k)))))
+    about.addRow([spec.sheet, addSheet(wb, spec.sheet, rows, INFO[spec.table], ctx)])
+  }
   return wb
 }
 
@@ -238,7 +253,7 @@ async function countRows(client, table) {
 export async function previewRestore({ parsed, users, client }) {
   const { unmatched, matched } = buildProfileMap(parsed.rows.profiles || [], users)
   const sheets = [], nonEmpty = []
-  for (const spec of TABLES) {
+  for (const spec of RESTORABLE) {
     const inFile = (parsed.rows[spec.table] || []).length
     const existing = await countRows(client, spec.table)
     sheets.push({ sheet: spec.sheet, inFile, existing })
@@ -251,7 +266,7 @@ export async function runRestore({ parsed, users, adminId, client, onProgress = 
   const { map: profileMap, unmatched } = buildProfileMap(parsed.rows.profiles || [], users)
   const ctx = { profileMap, adminId, idMaps: {}, stats: { reassigned: 0 } }
   const report = { tables: {}, unmatchedStaff: unmatched, reassigned: 0 }
-  for (const spec of TABLES) {
+  for (const spec of RESTORABLE) {
     const raws = parsed.rows[spec.table] || []
     const rep = (report.tables[spec.table] = { sheet: spec.sheet, inserted: 0, reused: 0, skipped: 0, reasons: {}, skippedColumns: [] })
     if (spec.directorOnly && !isDirector && raws.length) { rep.skipped += raws.length; rep.reasons['only the Director can restore leave records and public holidays'] = raws.length; continue }

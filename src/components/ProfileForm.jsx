@@ -194,9 +194,10 @@ function ProfileFields({ profile, bank, contract, canEditNumber, isSelf, onClose
 
 // "My profile": picture, details, bank details, and (for yourself) Leave. An admin also gets Settings.
 // layer is the window's z-index: the header opens it at 55 so it sits above a job form that is open behind it (Update 50).
-export default function ProfileFormModal({ profile, isSelf, canEditNumber, settings, leave, leaveBadge, data, contract, initialTab, bank, layer = 50, onClose, onSave, onUploadAvatar, onRemoveAvatar }) {
+export default function ProfileFormModal({ profile, isSelf, canEditNumber, settings, leave, leaveBadge, conduct, conductBadge, data, contract, initialTab, bank, layer = 50, onClose, onSave, onUploadAvatar, onRemoveAvatar }) {
   const tabs = [{ key: 'profile', label: isSelf ? 'My profile' : 'Profile' }]
   if (leave) tabs.push({ key: 'leave', label: 'Leave', badge: leaveBadge })
+  if (conduct) tabs.push({ key: 'conduct', label: 'Code of Conduct', badge: conductBadge, badgeClass: 'sns-badge-progress' })        // Update 54
   if (data) tabs.push({ key: 'data', label: 'Data & Backup' })
   if (settings) tabs.push({ key: 'settings', label: 'Settings' })
   const [tab, setTab] = useState(tabs.some((t) => t.key === initialTab) ? initialTab : 'profile')
@@ -209,16 +210,17 @@ export default function ProfileFormModal({ profile, isSelf, canEditNumber, setti
           <button onClick={onClose} className="sns-icon-btn" title="Close" aria-label="Close"><X size={18} /></button>
         </div>
         {tabs.length > 1 && (
-          <div className="flex gap-1 sns-border-b" style={{ padding: '0 1.4rem' }} role="tablist">
+          <div className="flex gap-1 sns-border-b sns-tabbar" style={{ padding: '0 1.4rem' }} role="tablist">
             {tabs.map((t) => (
               <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={`sns-tab ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>
-                {t.label}{t.badge ? <span className="sns-badge sns-badge-overdue" style={{ marginLeft: '0.4rem' }}>{t.badge}</span> : null}
+                {t.label}{t.badge ? <span className={`sns-badge ${t.badgeClass || 'sns-badge-overdue'}`} style={{ marginLeft: '0.4rem' }}>{t.badge}</span> : null}
               </button>
             ))}
           </div>
         )}
         {tab === 'settings' && settings ? <div style={{ padding: '1.4rem' }}>{settings}</div>
           : tab === 'leave' && leave ? <div style={{ padding: '1.4rem' }}>{leave}</div>
+          : tab === 'conduct' && conduct ? <div style={{ padding: '1.4rem' }}>{conduct}</div>
           : tab === 'data' && data ? <div style={{ padding: '1.4rem' }}>{data}</div>
           : <ProfileFields profile={profile} bank={bank} contract={contract} canEditNumber={canEditNumber} isSelf={isSelf} onClose={onClose} onSave={onSave} onUploadAvatar={onUploadAvatar} onRemoveAvatar={onRemoveAvatar} />}
       </div>

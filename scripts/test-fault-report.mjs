@@ -237,6 +237,7 @@ await ok('what the app writes: the two texts, trimmed, for a job that asks for t
 // 3. The SQL: the same rule in the real database
 // ======================================================================================================================
 const mig53 = read('supabase/update-53-migration.sql')                      // the rule as it is now
+const mig54 = read('supabase/update-54-migration.sql')                      // the update after it: it does not touch this rule, and the full script ends with it
 const mig52 = read('supabase/update-52-migration.sql')                      // as delivered with update 52 (it still asked for the two texts on "Other")
 const mig51 = read('supabase/update-51-migration.sql')
 const mig50 = read('supabase/update-50-migration.sql')
@@ -324,10 +325,13 @@ await ok('it only adds: two optional text columns, two functions and one trigger
   assert.ok(!/\b(commit|rollback|begin)\s*;/i.test(code53), 'it runs inside the SQL editor\'s own transaction')
 })
 
-await ok('the full set-up scripts are one file that ends with this update and still carries the ones before it', () => {
+await ok('the full set-up scripts are one file that carries this update once and the ones before it, in order', () => {
   assert.equal(rebuild, schema)
-  assert.ok(rebuild.endsWith(mig53), 'the full script ends with update 53')
-  assert.equal(rebuild.split(mig53).length - 1, 1, 'and carries it once')
+  assert.ok(rebuild.endsWith(mig54), 'the full script ends with update 54, which does not change the fault rule')
+  assert.ok(!/job_fault_report_missing|require_fault_report/.test(mig54), 'so update 53 is still the last word on it')
+  assert.equal(rebuild.split(mig54).length - 1, 1, 'update 54 is carried once, last')
+  assert.ok(rebuild.indexOf(mig53) < rebuild.indexOf(mig54), 'after update 53')
+  assert.equal(rebuild.split(mig53).length - 1, 1, 'update 53 is carried once')
   assert.equal(rebuild.split(mig52).length - 1, 1, 'and carries update 52 once, before it (a fresh install runs 52, then 53 replaces its rule)')
   assert.equal(rebuild.split(mig51).length - 1, 1, 'and update 51')
   assert.equal(rebuild.split(mig50).length - 1, 1, 'and update 50')

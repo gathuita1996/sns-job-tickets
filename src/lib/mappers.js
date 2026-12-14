@@ -341,12 +341,41 @@ export function mapLeaveRequest(row) {
     id: row.id, memberId: row.member_id, startDate: row.start_date, endDate: row.end_date, days: row.days, leaveYear: row.leave_year,
     reason: row.reason || '', status: row.status, requestedAt: row.requested_at, decidedBy: row.decided_by, decidedAt: row.decided_at,
     decisionNote: row.decision_note || '', cancelledBy: row.cancelled_by, cancelledAt: row.cancelled_at,
+    noNotice: Boolean(row.no_notice),      // Update 54: an absence the Director charged against the leave days (the person did not tell the office)
   }
 }
 export function mapLeaveAdjustment(row) {
   return { id: row.id, memberId: row.member_id, leaveYear: row.leave_year, days: row.days, note: row.note || '', createdBy: row.created_by, createdAt: row.created_at }
 }
 export function mapHoliday(row) { return { id: row.id, day: row.day, name: row.name } }
+
+// A host of one of our access points (Update 54). customerId is set when the host is also one of our customers; the name, contact and
+// location are then the host's own copy, written when the host was added (changing the customer later does not change them).
+export function mapApHost(row) {
+  return {
+    id: row.id, fullName: row.full_name, contact: row.contact, location: row.location, apName: row.ap_name, serialNumber: row.serial_number,
+    customerId: row.customer_id == null ? null : row.customer_id, createdBy: row.created_by || null, createdAt: row.created_at,
+  }
+}
+export function apHostToDbFields(data) {
+  return {
+    full_name: String(data.fullName || '').trim(), contact: String(data.contact || '').trim(), location: String(data.location || '').trim(),
+    ap_name: String(data.apName || '').trim(), serial_number: String(data.serialNumber || '').trim(),
+    customer_id: data.customerId ? Number(data.customerId) : null,
+  }
+}
+
+// A signed Code of Conduct (Update 54). It is written once and never changed: there is no "to db" mapper beyond the four things the
+// person types. The department and the moment of signing are put there by the database, from the person's own profile and the clock.
+export function mapConductAcceptance(row) {
+  return {
+    id: row.id, userId: row.user_id, codeVersion: row.code_version, fullName: row.full_name, idNumber: row.id_number, phone: row.phone,
+    department: row.department, acceptedAt: row.accepted_at,
+  }
+}
+export function conductAcceptanceToDbFields(userId, codeVersion, f) {
+  return { user_id: userId, code_version: codeVersion, full_name: String(f.fullName || '').trim(), id_number: String(f.idNumber || '').trim(), phone: String(f.phone || '').trim() }
+}
 
 export function mapDeviceItem(row) { return { id: row.id, name: row.item_name } }
 

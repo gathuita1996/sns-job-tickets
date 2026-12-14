@@ -204,7 +204,8 @@ await ok('a refusal from the database is recognised by its hint or by its words,
 const mig50 = read('supabase/update-50-migration.sql')                       // as delivered with update 50 (it still asked for 13)
 const mig51 = read('supabase/update-51-migration.sql')                       // the profile rule as it is now
 const mig52 = read('supabase/update-52-migration.sql')                       // the next update (the reported-fault guard); here it is only checked to come after
-const mig53 = read('supabase/update-53-migration.sql')                       // the update after that (the same guard in its latest form); the full script ends with it
+const mig53 = read('supabase/update-53-migration.sql')                       // the update after that (the same guard in its latest form)
+const mig54 = read('supabase/update-54-migration.sql')                       // the update after that (access point hosts, Code of Conduct, absences without notice); the full script ends with it
 const code51 = mig51.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
 const rebuild = read('supabase/job-card-rebuild.sql')
 const schema = read('supabase/schema.sql')
@@ -274,9 +275,12 @@ await ok('it is safe to run again and changes nobody\'s profile: only functions,
   assert.match(code51, /create trigger trg_require_complete_profile before insert on public\.jobs/)
 })
 
-await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52 and 53', () => {
+await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52, 53 and 54', () => {
   assert.equal(rebuild, schema)
-  assert.ok(rebuild.endsWith(mig53), 'the full script now ends with update 53 (the reported-fault guard in its latest form), which only adds to this update')
+  assert.ok(rebuild.endsWith(mig54), 'the full script now ends with update 54, which does not touch this update')
+  assert.equal(rebuild.split(mig54).length - 1, 1, 'it carries update 54 once, last')
+  assert.equal(rebuild.split(mig53).length - 1, 1, 'it carries update 53 once, just before update 54')
+  assert.ok(rebuild.indexOf(mig53) < rebuild.indexOf(mig54), 'and update 54 comes after update 53')
   assert.equal(rebuild.split(mig52).length - 1, 1, 'it carries update 52 once, just before update 53')
   assert.ok(rebuild.indexOf(mig52) < rebuild.indexOf(mig53), 'and update 53 comes after update 52')
   assert.equal(rebuild.split(mig51).length - 1, 1, 'it carries update 51 once')
@@ -453,7 +457,7 @@ await ok('the Staff list shows who has not finished (a badge on the row, a count
   assert.match(detail, /cannot file a job until these are filled in: \{describeMissing\(missingFields, missingFields\.length\)\}/)
   const admin = read('src/components/AdminDashboard.jsx')
   assert.match(admin, /const bankKnown = Boolean\(extras && extras\.bankDetails\) && extras\.bankKnown === true/)
-  assert.match(admin, /bankDetails=\{extras && extras\.bankDetails\} bankKnown=\{bankKnown\} \/>/)
+  assert.match(admin, /bankDetails=\{extras && extras\.bankDetails\} bankKnown=\{bankKnown\}[^\n]*\/>/, 'the staff list is given the bank details and whether they were read (later updates add more to the same line)')
   assert.match(admin, /<StaffDetail member=\{viewingStaff\} bank=\{extras && extras\.bankDetails && extras\.bankDetails\[viewingStaff\.id\]\} bankKnown=\{bankKnown\}/)
   assert.match(read('src/App.jsx'), /lastBackup, bankDetails, bankKnown: bankLoaded,/)
 })

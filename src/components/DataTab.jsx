@@ -85,7 +85,7 @@ export default function DataTab({ currentUser, users, customers, onDataChanged, 
       <div className="sns-card" style={box}>
         <div className="flex items-center gap-2" style={{ marginBottom: '0.3rem' }}><DatabaseBackup size={18} /><h3 className="sns-display" style={{ fontWeight: 700 }}>Back up to this computer</h3></div>
         <p style={{ color: age.color, fontWeight: 600, fontSize: '0.88rem', margin: '0.3rem 0' }}>{age.text}</p>
-        <p className="sns-text-soft" style={{ fontSize: '0.82rem', marginBottom: '0.9rem' }}>Saves everything in one Excel file: jobs, customers, expenses, complaints, stock, visits and the staff list. In Chrome or Edge you choose the folder; other browsers save to Downloads. Receipt photos are not included. Back up at least once a week, and keep a copy off this computer.</p>
+        <p className="sns-text-soft" style={{ fontSize: '0.82rem', marginBottom: '0.9rem' }}>Saves everything in one Excel file: jobs, customers, access-point hosts, expenses, complaints, stock, visits, signed codes of conduct and the staff list. In Chrome or Edge you choose the folder; other browsers save to Downloads. Receipt photos are not included. Back up at least once a week, and keep a copy off this computer.</p>
         <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
           <button onClick={() => save('backup')} disabled={busy} className="sns-btn-primary"><DatabaseBackup size={16} /> {working === 'backup' ? 'Preparing…' : 'Back up now'}</button>
           <button onClick={() => save('export')} disabled={busy} className="sns-btn-secondary"><FileSpreadsheet size={16} /> {working === 'export' ? 'Preparing…' : 'Export to Excel'}</button>
@@ -128,7 +128,7 @@ export default function DataTab({ currentUser, users, customers, onDataChanged, 
 
         {mode === 'restore' && (
           <div>
-            <p className="sns-text-soft" style={{ fontSize: '0.84rem', marginBottom: '0.6rem' }}>Load a backup file made by this system. Use it on a new or emptied system. Staff accounts cannot come from a file, so ask your team to sign up again first: people are matched by username, then by full name, and anyone who is not found has their records given to you.</p>
+            <p className="sns-text-soft" style={{ fontSize: '0.84rem', marginBottom: '0.6rem' }}>Load a backup file made by this system. Use it on a new or emptied system. Staff accounts cannot come from a file, so ask your team to sign up again first: people are matched by username, then by full name, and anyone who is not found has their records given to you. Signed codes of conduct stay in the file but are not loaded back: each one can only be signed by its own person, so staff sign again.</p>
             <button onClick={() => restoreInput.current && restoreInput.current.click()} disabled={busy} className="sns-btn-primary" style={{ fontSize: '0.82rem' }}><Upload size={15} /> {working === 'read' ? 'Reading…' : 'Choose a backup file'}</button>
             <input ref={restoreInput} type="file" accept=".xlsx" onChange={pickBackup} style={{ display: 'none' }} />
             {restoreInfo && (

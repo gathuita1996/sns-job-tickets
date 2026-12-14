@@ -127,7 +127,7 @@ export function LoadingScreen({ message }) {
 export function Toast({ message, type, onClose }) {
   useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t) }, [])
   return (
-    <div className="no-print" style={{ position: 'fixed', top: '1rem', right: '1rem', zIndex: 60 }}>
+    <div className="no-print sns-toast" style={{ position: 'fixed', top: '1rem', right: '1rem', zIndex: 60 }}>
       <div className="flex items-center gap-2" style={{ background: type === 'error' ? 'var(--danger)' : 'var(--ink-fixed-dark)', color: 'white', padding: '0.7rem 1rem', borderRadius: 10, fontSize: '0.85rem', fontWeight: 500, boxShadow: '0 8px 24px rgba(0,0,0,0.18)' }}>
         {type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
         {message}
@@ -136,7 +136,7 @@ export function Toast({ message, type, onClose }) {
   )
 }
 
-export function ConfirmDialog({ title, message, onConfirm, onCancel, danger }) {
+export function ConfirmDialog({ title, message, onConfirm, onCancel, danger, confirmLabel = 'Confirm' }) {
   return (
     <div className="no-print flex items-center justify-center p-4" style={{ position: 'fixed', inset: 0, background: 'rgba(27,36,48,0.55)', zIndex: 60 }}>
       <div className="sns-card sns-fade-in" style={{ maxWidth: '24rem', width: '100%', padding: '1.5rem' }}>
@@ -144,7 +144,7 @@ export function ConfirmDialog({ title, message, onConfirm, onCancel, danger }) {
         <p style={{ fontSize: '0.85rem', color: 'var(--ink-soft)', marginBottom: '1.4rem' }}>{message}</p>
         <div className="flex gap-3 justify-end">
           <button onClick={onCancel} className="sns-btn-secondary">Cancel</button>
-          <button onClick={onConfirm} className={`sns-btn-primary ${danger ? 'sns-btn-danger' : ''}`}>Confirm</button>
+          <button onClick={onConfirm} className={`sns-btn-primary ${danger ? 'sns-btn-danger' : ''}`}>{confirmLabel}</button>
         </div>
       </div>
     </div>

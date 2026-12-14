@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Check, Hourglass, Plane, Plus, Trash2, Users, X } from 'lucide-react'
+import { CalendarDays, Check, Hourglass, Plane, Plus, Trash2, UserX, Users, X } from 'lucide-react'
 import Avatar from './Avatar'
 import { ConfirmDialog, EmptyState, FormField, StatCard } from './shared'
-import { LEAVE_STATUS_BADGE, LEAVE_STATUS_LABEL, awayNowIds, currentLeaveYear, dayCount, formatLeaveRange, holidaysForLeaveYear, upcomingLeave } from '../lib/leave'
+import { ABSENCE_MESSAGES, LEAVE_STATUS_BADGE, LEAVE_STATUS_LABEL, NO_NOTICE_LABEL, absentNowIds, awayNowIds, currentLeaveYear, dayCount, describeAbsencePreview, formatLeaveRange, holidaysForLeaveYear, upcomingLeave } from '../lib/leave'
 import { departmentLabel, formatDate, toDateInputValue } from '../lib/helpers'
+import { eatDateKey } from '../lib/eat'
 
 function Modal({ title, onClose, children }) {
   return (
@@ -56,6 +57,50 @@ function RecordLeaveModal({ users, onPreview, onRecord, onClose }) {
   )
 }
 
+// Update 54: the Director records days a member was away without telling the office. They are taken from the member's leave days like any
+// approved leave. Only today and days that have passed can be recorded; the database checks every rule and the preview below is its answer.
+function RecordAbsenceModal({ users, onPreview, onRecord, onClose }) {
+  const [memberId, setMemberId] = useState('')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [reason, setReason] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const today = eatDateKey(new Date())
+  useEffect(() => {
+    if (!memberId || !start || !end) { setPreview(null); return undefined }
+    if (end < start) { setPreview({ ok: false, message: ABSENCE_MESSAGES.backwards }); return undefined }
+    if (end > today) { setPreview({ ok: false, message: ABSENCE_MESSAGES.future }); return undefined }
+    let live = true
+    const t = setTimeout(async () => { const r = await onPreview(start, end, memberId); if (live) setPreview(r) }, 300)
+    return () => { live = false; clearTimeout(t) }
+  }, [memberId, start, end]) // eslint-disable-line react-hooks/exhaustive-deps
+  const who = users.find((u) => u.id === memberId)
+  const said = describeAbsencePreview(preview, who && who.fullName)
+  async function save(e) {
+    e.preventDefault()
+    if (busy || !said || !said.ok) return
+    setBusy(true)
+    const done = await onRecord({ memberId, startDate: start, endDate: end, reason: reason.trim() })
+    setBusy(false); if (done) onClose()
+  }
+  return (
+    <Modal title="Absent without notice" onClose={onClose}>
+      <form onSubmit={save} className="space-y-4">
+        <p className="sns-text-soft" style={{ fontSize: '0.84rem' }}>For days a member was away and did not tell the office. The days are taken from their leave, like approved leave, and show as “{NO_NOTICE_LABEL}”. Only today and days that have passed can be recorded.</p>
+        <FormField label="Who was absent" htmlFor="abs-who"><select id="abs-who" className="sns-input" value={memberId} onChange={(e) => setMemberId(e.target.value)}><option value="">Choose a person</option>{users.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}</select></FormField>
+        <div className="grid grid-cols-2 gap-3">
+          <FormField label="First day absent" htmlFor="abs-start"><input id="abs-start" type="date" className="sns-input" max={today} value={start} onChange={(e) => { setStart(e.target.value); if (end && e.target.value > end) setEnd('') }} /></FormField>
+          <FormField label="Last day absent" htmlFor="abs-end"><input id="abs-end" type="date" className="sns-input" min={start || undefined} max={today} value={end} onChange={(e) => setEnd(e.target.value)} /></FormField>
+        </div>
+        <FormField label="What happened (optional)" htmlFor="abs-reason"><input id="abs-reason" className="sns-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Did not come in and did not call" /></FormField>
+        {said && <p role="status" style={{ fontSize: '0.85rem', fontWeight: 600, color: !said.ok ? 'var(--overdue)' : said.warn ? 'var(--stamp-deep)' : 'var(--confirmed)' }}>{said.text}</p>}
+        <button type="submit" className="sns-btn-primary" style={{ width: '100%' }} disabled={busy || !said || !said.ok}>{busy ? 'Saving…' : 'Record absence'}</button>
+      </form>
+    </Modal>
+  )
+}
+
 function AdjustModal({ member, onAdjust, onClose }) {
   const [days, setDays] = useState('')
   const [note, setNote] = useState('')
@@ -75,12 +120,13 @@ function AdjustModal({ member, onAdjust, onClose }) {
   )
 }
 
-export default function LeaveAdmin({ users, requests, adjustments, overview, holidays, policy, currentUser, contracts, onDecide, onCancelRequest, onRecord, onPreview, onAdjust, onSavePolicy, onAddHoliday, onRemoveHoliday, onAddKenyanHolidays }) {
+export default function LeaveAdmin({ users, requests, adjustments, overview, holidays, policy, currentUser, contracts, onDecide, onCancelRequest, onRecord, onPreview, onRecordAbsence, onPreviewAbsence, onAdjust, onSavePolicy, onAddHoliday, onRemoveHoliday, onAddKenyanHolidays }) {
   const isDirector = Boolean(currentUser.isDirector)
   const [sub, setSub] = useState('requests')
   const [rejecting, setRejecting] = useState(null)
   const [note, setNote] = useState('')
   const [recording, setRecording] = useState(false)
+  const [recordingAbsence, setRecordingAbsence] = useState(false)
   const [adjusting, setAdjusting] = useState(null)
   const [cancelling, setCancelling] = useState(null)
   const [hDay, setHDay] = useState('')
@@ -94,6 +140,7 @@ export default function LeaveAdmin({ users, requests, adjustments, overview, hol
   const decided = useMemo(() => requests.filter((r) => r.status !== 'pending').sort((a, b) => String(b.decidedAt || b.cancelledAt || b.requestedAt).localeCompare(String(a.decidedAt || a.cancelledAt || a.requestedAt))).slice(0, 15), [requests])
   const rowOf = (id) => (overview || []).find((o) => o.member_id === id)
   const away = useMemo(() => awayNowIds(requests, today), [requests, today])
+  const absent = useMemo(() => absentNowIds(requests, today), [requests, today])
   const coming = useMemo(() => upcomingLeave(requests, today, 45), [requests, today])
   const clash = (r) => requests.filter((o) => o.id !== r.id && o.status === 'approved' && o.memberId !== r.memberId && o.startDate <= r.endDate && o.endDate >= r.startDate).map((o) => userMap[o.memberId]?.fullName).filter(Boolean)
   const year = currentLeaveYear(policy.year_start_month)
@@ -114,7 +161,12 @@ export default function LeaveAdmin({ users, requests, adjustments, overview, hol
 
       <div className="flex gap-1 sns-border-b" style={{ marginBottom: '1rem', flexWrap: 'wrap' }} role="tablist">
         {tab('requests', 'Requests', pending.length)}{tab('balances', 'Balances')}{tab('away', 'Who is away')}{tab('settings', 'Policy & holidays')}
-        {isDirector && <button type="button" className="sns-btn-secondary" style={{ marginLeft: 'auto', fontSize: '0.8rem', marginBottom: '0.3rem' }} onClick={() => setRecording(true)}><Plus size={14} /> Record leave</button>}
+        {isDirector && (
+          <div className="flex gap-2" style={{ marginLeft: 'auto', marginBottom: '0.3rem', flexWrap: 'wrap' }}>
+            {onRecordAbsence && <button type="button" className="sns-btn-secondary" style={{ fontSize: '0.8rem' }} onClick={() => setRecordingAbsence(true)}><UserX size={14} /> Absent without notice</button>}
+            <button type="button" className="sns-btn-secondary" style={{ fontSize: '0.8rem' }} onClick={() => setRecording(true)}><Plus size={14} /> Record leave</button>
+          </div>
+        )}
       </div>
 
       {sub === 'requests' && (
@@ -143,10 +195,10 @@ export default function LeaveAdmin({ users, requests, adjustments, overview, hol
                 <table className="sns-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead><tr><th>Who</th><th>Dates</th><th>Days</th><th>Status</th><th>Decided by</th><th>Note</th><th /></tr></thead>
                   <tbody>{decided.map((r) => (
-                    <tr key={r.id}><td style={{ fontWeight: 600 }}>{name(r.memberId)}</td><td>{formatLeaveRange(r.startDate, r.endDate)}</td><td className="sns-mono">{r.days}</td>
+                    <tr key={r.id}><td style={{ fontWeight: 600 }}>{name(r.memberId)}</td><td>{formatLeaveRange(r.startDate, r.endDate)}{r.noNotice && <span className="sns-badge sns-badge-progress" style={{ marginLeft: '0.4rem' }}>{NO_NOTICE_LABEL}</span>}</td><td className="sns-mono">{r.days}</td>
                       <td><span className={`sns-badge ${LEAVE_STATUS_BADGE[r.status]}`}>{LEAVE_STATUS_LABEL[r.status]}</span></td>
-                      <td className="sns-text-soft">{r.decidedBy ? name(r.decidedBy) : '—'}{r.decidedAt ? `, ${formatDate(r.decidedAt)}` : ''}</td><td className="sns-text-soft" style={{ fontSize: '0.8rem' }}>{r.decisionNote || '—'}</td>
-                      <td style={{ textAlign: 'right' }}>{isDirector && r.status === 'approved' && r.endDate >= today && <button type="button" className="sns-btn-secondary" style={{ fontSize: '0.74rem', padding: '0.3rem 0.6rem' }} onClick={() => setCancelling(r)}>Revoke</button>}</td></tr>
+                      <td className="sns-text-soft">{r.decidedBy ? name(r.decidedBy) : '—'}{r.decidedAt ? `, ${formatDate(r.decidedAt)}` : ''}</td><td className="sns-text-soft" style={{ fontSize: '0.8rem' }}>{r.decisionNote || (r.noNotice && r.reason) || '—'}</td>
+                      <td style={{ textAlign: 'right' }}>{isDirector && r.status === 'approved' && (r.endDate >= today || r.noNotice) && <button type="button" className="sns-btn-secondary" style={{ fontSize: '0.74rem', padding: '0.3rem 0.6rem' }} onClick={() => setCancelling(r)}>Revoke</button>}</td></tr>
                   ))}</tbody>
                 </table></div></div>
             </div>
@@ -161,7 +213,7 @@ export default function LeaveAdmin({ users, requests, adjustments, overview, hol
             <tbody>{users.map((u) => { const o = rowOf(u.id); const used = o ? o.used_requests + o.adjustments : 0
               if (o && o.eligible === false) return (<tr key={u.id}><td><div className="flex items-center gap-2"><Avatar name={u.fullName} url={u.avatarUrl} size={28} /><span style={{ fontWeight: 600 }}>{u.fullName}</span><span className="sns-badge sns-badge-pending">Not eligible</span></div></td><td colSpan={6} className="sns-text-faint" style={{ fontSize: '0.8rem' }}>{contracts && contracts[u.id] ? 'Short-term contract' : 'No contract on file'}. Leave days are added when the Director sets a 1-year contract.</td></tr>)
               return (<tr key={u.id}>
-                <td><div className="flex items-center gap-2"><Avatar name={u.fullName} url={u.avatarUrl} size={28} /><span style={{ fontWeight: 600 }}>{u.fullName}</span>{(o?.on_leave_today || away.has(u.id)) && <span className="sns-badge sns-badge-progress">On leave</span>}</div></td>
+                <td><div className="flex items-center gap-2"><Avatar name={u.fullName} url={u.avatarUrl} size={28} /><span style={{ fontWeight: 600 }}>{u.fullName}</span>{(o?.on_leave_today || away.has(u.id)) && <span className="sns-badge sns-badge-progress">{absent.has(u.id) ? 'Absent today' : 'On leave'}</span>}</div></td>
                 <td className="sns-mono">{o ? o.entitlement : policy.annual_days}</td>
                 <td className="sns-mono">{used}{o && o.adjustments !== 0 ? <span className="sns-text-faint" style={{ fontSize: '0.72rem' }}> ({o.adjustments > 0 ? '+' : ''}{o.adjustments} opening)</span> : null}</td>
                 <td className="sns-mono">{o ? o.pending : 0}</td><td className="sns-mono" style={{ fontWeight: 700, color: o && o.remaining <= 3 ? 'var(--overdue)' : 'var(--confirmed)' }}>{o ? o.remaining : '—'}</td>
@@ -173,7 +225,7 @@ export default function LeaveAdmin({ users, requests, adjustments, overview, hol
       {sub === 'away' && (
         <div className="space-y-4">
           <div><h4 className="sns-display" style={{ fontWeight: 700, marginBottom: '0.5rem' }}>Away today</h4>
-            {away.size === 0 ? <EmptyState message="Nobody is on leave today." /> : <div className="sns-card">{[...away].map((id, i) => <div key={id} className={`flex items-center gap-3 ${i ? 'sns-border-t' : ''}`} style={{ padding: '0.7rem 1rem' }}><Avatar name={name(id)} url={userMap[id]?.avatarUrl} size={30} /><span style={{ fontWeight: 600 }}>{name(id)}</span><span className="sns-text-soft" style={{ fontSize: '0.82rem' }}>back after {formatDate(requests.find((r) => r.memberId === id && r.status === 'approved' && r.startDate <= today && r.endDate >= today)?.endDate)}</span></div>)}</div>}</div>
+            {away.size === 0 ? <EmptyState message="Nobody is on leave today." /> : <div className="sns-card">{[...away].map((id, i) => <div key={id} className={`flex items-center gap-3 ${i ? 'sns-border-t' : ''}`} style={{ padding: '0.7rem 1rem' }}><Avatar name={name(id)} url={userMap[id]?.avatarUrl} size={30} /><span style={{ fontWeight: 600 }}>{name(id)}</span><span className="sns-text-soft" style={{ fontSize: '0.82rem' }}>{absent.has(id) ? 'absent without notice' : <>back after {formatDate(requests.find((r) => r.memberId === id && r.status === 'approved' && r.startDate <= today && r.endDate >= today)?.endDate)}</>}</span></div>)}</div>}</div>
           <div><h4 className="sns-display" style={{ fontWeight: 700, marginBottom: '0.5rem' }}>Coming up</h4>
             {coming.filter((r) => r.startDate > today).length === 0 ? <EmptyState message="No approved leave starts in the next 45 days." /> : <div className="sns-card">{coming.filter((r) => r.startDate > today).map((r, i) => <div key={r.id} className={`flex items-center gap-3 ${i ? 'sns-border-t' : ''}`} style={{ padding: '0.7rem 1rem' }}><Avatar name={name(r.memberId)} url={userMap[r.memberId]?.avatarUrl} size={30} /><span style={{ fontWeight: 600 }}>{name(r.memberId)}</span><span className="sns-text-soft" style={{ fontSize: '0.82rem' }}>{formatLeaveRange(r.startDate, r.endDate)} · {dayCount(r.days)}</span></div>)}</div>}</div>
         </div>
@@ -218,8 +270,9 @@ export default function LeaveAdmin({ users, requests, adjustments, overview, hol
         </Modal>
       )}
       {recording && <RecordLeaveModal users={users.filter((u) => { const o = rowOf(u.id); return !o || o.eligible !== false })} onPreview={onPreview} onRecord={onRecord} onClose={() => setRecording(false)} />}
+      {recordingAbsence && onRecordAbsence && <RecordAbsenceModal users={users.filter((u) => { const o = rowOf(u.id); return !o || o.eligible !== false })} onPreview={onPreviewAbsence} onRecord={onRecordAbsence} onClose={() => setRecordingAbsence(false)} />}
       {adjusting && <AdjustModal member={adjusting} onAdjust={onAdjust} onClose={() => setAdjusting(null)} />}
-      {cancelling && <ConfirmDialog title="Revoke leave" message={`Cancel ${name(cancelling.memberId)}'s approved leave (${formatLeaveRange(cancelling.startDate, cancelling.endDate)})? The days go back to their balance.`} danger onCancel={() => setCancelling(null)} onConfirm={async () => { await onCancelRequest(cancelling); setCancelling(null) }} />}
+      {cancelling && <ConfirmDialog title={cancelling.noNotice ? 'Cancel this absence' : 'Revoke leave'} message={cancelling.noNotice ? `Cancel the absence recorded for ${name(cancelling.memberId)} (${formatLeaveRange(cancelling.startDate, cancelling.endDate)})? The days go back to their balance.` : `Cancel ${name(cancelling.memberId)}'s approved leave (${formatLeaveRange(cancelling.startDate, cancelling.endDate)})? The days go back to their balance.`} danger onCancel={() => setCancelling(null)} onConfirm={async () => { await onCancelRequest(cancelling); setCancelling(null) }} />}
     </div>
   )
 }

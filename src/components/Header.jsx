@@ -6,10 +6,10 @@ import Avatar from './Avatar'
 import logoIcon from '../assets/logo-icon.png'
 import { applyTheme, initialTheme, saveTheme } from '../lib/theme'
 
-// Self-contained: starts in the mode this browser's person chose, and in Custom mode (the default, Update 53) when nobody has chosen,
-// and keeps the document's data-theme attribute in sync whenever it changes. Update 52: three modes (light, dark, custom), chosen from
-// a menu (ThemeMenu); the list of modes and how a choice is saved is in lib/theme.js. Only a choice made in the menu is saved:
-// merely opening the app never writes anything, so a browser that has not been asked keeps following the default.
+// Self-contained: starts in the mode this browser's person chose, and in Light mode (the default) when nobody has chosen, and keeps
+// the document's data-theme attribute in sync whenever it changes. Update 52: the modes are chosen from a menu (ThemeMenu; Update 54:
+// Light and Dark, Custom mode is gone); the list of modes and how a choice is saved is in lib/theme.js. Only a choice made in the menu
+// is saved: merely opening the app never writes anything, so a browser that has not been asked keeps following the default.
 function useTheme() {
   const [theme, setTheme] = useState(() => initialTheme())
   useEffect(() => { applyTheme(theme) }, [theme])
@@ -17,7 +17,7 @@ function useTheme() {
   return [theme, choose]
 }
 
-// profileExtras = { bank, leave, leaveBadge, onUploadAvatar, onRemoveAvatar }; profileRequest = { tab, n } opens the window on a tab
+// profileExtras = { bank, leave, leaveBadge, conduct, conductBadge, onUploadAvatar, onRemoveAvatar }; profileRequest = { tab, n } opens the window on a tab
 // (the dashboard's "My leave" card uses it).
 export default function Header({ currentUser, onLogout, onUpdateProfile, subtitle, settings, profileExtras = {}, profileRequest }) {
   const [openTab, setOpenTab] = useState(null)
@@ -57,7 +57,7 @@ export default function Header({ currentUser, onLogout, onUpdateProfile, subtitl
     </header>
     {openTab && (
       <ProfileFormModal
-        profile={currentUser} isSelf canEditNumber={false} settings={settings} leave={profileExtras.leave} leaveBadge={profileExtras.leaveBadge} data={profileExtras.data} contract={profileExtras.contract}
+        profile={currentUser} isSelf canEditNumber={false} settings={settings} leave={profileExtras.leave} leaveBadge={profileExtras.leaveBadge} conduct={profileExtras.conduct} conductBadge={profileExtras.conductBadge} data={profileExtras.data} contract={profileExtras.contract}
         initialTab={openTab} bank={profileExtras.bank} layer={55}
         onUploadAvatar={profileExtras.onUploadAvatar} onRemoveAvatar={profileExtras.onRemoveAvatar}
         onClose={() => setOpenTab(null)}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, CheckCircle2, Hourglass, Info, Plane } from 'lucide-react'
 import { ConfirmDialog, EmptyState, FormField, StatCard } from './shared'
-import { LEAVE_STATUS_BADGE, LEAVE_STATUS_LABEL, canCancel, dayCount, formatLeaveRange, leaveYearLabel } from '../lib/leave'
+import { LEAVE_STATUS_BADGE, LEAVE_STATUS_LABEL, NO_NOTICE_LABEL, canCancel, dayCount, formatLeaveRange, leaveYearLabel } from '../lib/leave'
 import { formatDate, toDateInputValue } from '../lib/helpers'
 
 // "Leave" inside a person's profile: how many days they have, a request form that checks the rules as they type, and their history.
@@ -84,7 +84,7 @@ export default function LeavePanel({ userId, isDirector, requests, adjustments, 
                 <tbody>
                   {history.map((r) => (
                     <tr key={r.id}>
-                      <td style={{ fontWeight: 600 }}>{formatLeaveRange(r.startDate, r.endDate)}</td>
+                      <td style={{ fontWeight: 600 }}>{formatLeaveRange(r.startDate, r.endDate)}{r.noNotice && <span className="sns-badge sns-badge-progress" style={{ marginLeft: '0.4rem' }} title="The Director recorded this absence. The days were taken from your leave.">{NO_NOTICE_LABEL}</span>}</td>
                       <td className="sns-mono">{r.days}</td>
                       <td><span className={`sns-badge ${LEAVE_STATUS_BADGE[r.status]}`}>{LEAVE_STATUS_LABEL[r.status]}</span>{r.decidedAt && r.status !== 'pending' && r.status !== 'cancelled' && <span className="sns-text-faint" style={{ fontSize: '0.72rem', marginLeft: '0.4rem' }}>{formatDate(r.decidedAt)}</span>}</td>
                       <td className="sns-text-soft" style={{ fontSize: '0.8rem' }}>{r.decisionNote || r.reason || '—'}</td>

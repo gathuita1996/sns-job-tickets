@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabaseClient'
-import { mapProfile, mapJob, jobToDbFields, mapCustomer, customerToDbFields, mapExpense, expenseToDbFields, serviceToDbFields, mapStockItem, stockItemToDbFields, mapStockIn, stockInToDbFields, mapStockOut, stockOutToDbFields , mapPlace, placeToDbFields, mapVisit, visitToDbFields, mapBank, bankToDbFields, mapRetrievedRouter, retrievedRouterToDbFields, issueRouterArgs, mapLeaveRequest, mapLeaveAdjustment, mapHoliday, mapDeviceItem, mapContract, contractToDbFields, mapContractChange, mapReceipt, mapReceiptMessage } from './lib/mappers'
+import { mapProfile, mapJob, jobToDbFields, mapCustomer, customerToDbFields, mapExpense, expenseToDbFields, serviceToDbFields, mapStockItem, stockItemToDbFields, mapStockIn, stockInToDbFields, mapStockOut, stockOutToDbFields , mapPlace, placeToDbFields, mapVisit, visitToDbFields, mapBank, bankToDbFields, mapRetrievedRouter, retrievedRouterToDbFields, issueRouterArgs, mapLeaveRequest, mapLeaveAdjustment, mapHoliday, mapDeviceItem, mapContract, contractToDbFields, mapContractChange, mapReceipt, mapReceiptMessage, mapApHost, apHostToDbFields, mapConductAcceptance, conductAcceptanceToDbFields } from './lib/mappers'
+import { apHostErrorMessage, apHostLoadMessage } from './lib/apHosts'
+import { CURRENT_CODE_VERSION, conductErrorMessage, conductLoadMessage, conductState } from './lib/codeOfConduct'
 import { fetchAll } from './lib/dataIO'
 import { processAvatar } from './lib/image'
 import { currentLeaveYear } from './lib/leave'
 import LeavePanel from './components/LeavePanel'
 import ContractCard from './components/ContractCard'
+import { ConductTab } from './components/CodeOfConduct'
 import { COMMISSION_DEPARTMENTS } from './lib/helpers'
 import { isProfileIncompleteError } from './lib/profileComplete'
 import { FAULT_REPORT_MESSAGE, isFaultReportError } from './lib/faultReport'
@@ -23,6 +26,11 @@ export default function App() {
   const [retrievedRouters, setRetrievedRouters] = useState([])
   const [receipts, setReceipts] = useState([])
   const [receiptMessages, setReceiptMessages] = useState([])
+  const [apHosts, setApHosts] = useState([])                // Customers > AP Hosts (Update 54): admins only
+  const [apHostsError, setApHostsError] = useState('')      // why the list could not be read ('' when it was)
+  const [conductRows, setConductRows] = useState([])        // signed Codes of Conduct (Update 54): a member's own, every one for an admin
+  const [conductLoaded, setConductLoaded] = useState(false)  // true once they have been read (so nobody is told to sign before we know)
+  const [conductError, setConductError] = useState('')
   const [lastBackup, setLastBackup] = useState({ at: null, by: null })
   const [bankDetails, setBankDetails] = useState({})
   const [bankLoaded, setBankLoaded] = useState(false)     // true once the bank details have been read (the profile check needs them)
@@ -79,6 +87,7 @@ export default function App() {
       await refreshStockOut()
       await refreshReceipts()
       await refreshReceiptMessages()
+      await refreshApHosts()
     } else {
       await refreshCommissionRate()
     }
@@ -95,6 +104,7 @@ export default function App() {
     await refreshLeave(profile)
     await refreshContracts()
     await refreshBank(profile)
+    await refreshConduct()
     setBooting(false)
   }
 
@@ -120,6 +130,25 @@ export default function App() {
       if (error) throw error
       setReceiptMessages((data || []).map(mapReceiptMessage))
     } catch { /* not an admin, the update has not been applied yet, or offline: keep what is shown */ }
+  }
+
+  // The people who host one of our access points (Update 54). Only admins can read the table. When the database has not had update 54 yet the
+  // table is missing, and the tab says so instead of showing an empty list that looks as if nobody had been added.
+  async function refreshApHosts() {
+    try {
+      setApHosts((await fetchAll('ap_hosts')).map(mapApHost))
+      setApHostsError('')
+    } catch (error) { setApHostsError(apHostLoadMessage(error)) }
+  }
+
+  // The signed Codes of Conduct (Update 54). The database lets a member read only their own and an admin everyone's, so this is the same
+  // question for both. Until it has been answered nobody is asked to sign (so a person who signed is never shown the notice for a moment).
+  async function refreshConduct() {
+    try {
+      setConductRows((await fetchAll('code_of_conduct_acceptances')).map(mapConductAcceptance))
+      setConductError('')
+    } catch (error) { setConductError(conductLoadMessage(error)) }
+    setConductLoaded(true)
   }
 
   async function refreshPlaces() {
@@ -251,6 +280,11 @@ export default function App() {
         setAllUsers([])
         setReceipts([])
         setReceiptMessages([])
+        setApHosts([])
+        setApHostsError('')
+        setConductRows([])
+        setConductLoaded(false)
+        setConductError('')
         setBankDetails({})
         setBankLoaded(false)
         setAuthView('login')
@@ -282,7 +316,7 @@ export default function App() {
   // Other admins' backups show up here without a reload, and the leave numbers refresh when the window regains focus.
   useEffect(() => {
     if (!currentUser) return undefined
-    const onFocus = () => { if (currentUserRef.current) { refreshLeave(); if (currentUserRef.current.role === 'admin') { refreshAppSettings(); refreshReceipts(); refreshReceiptMessages() } } }
+    const onFocus = () => { if (currentUserRef.current) { refreshLeave(); if (currentUserRef.current.role === 'admin') { refreshAppSettings(); refreshReceipts(); refreshReceiptMessages(); refreshApHosts(); refreshConduct() } } }
     window.addEventListener('focus', onFocus)
     let channel = null, receiptsChannel = null
     if (currentUser.role === 'admin') {
@@ -476,6 +510,50 @@ export default function App() {
     if (error) { showToast('Failed to delete customer.', 'error'); return }
     showToast('Customer deleted.')
     await refreshCustomers()
+  }
+
+  // AP hosts (Update 54). Each of these answers { ok, message }, so the form can stay open with what was typed and say what went wrong.
+  // The database has the last word: a serial number already on the list, an empty box and a non-admin are all refused there.
+  async function handleAddApHost(clean) {
+    const { error } = await supabase.from('ap_hosts').insert(apHostToDbFields(clean))
+    if (error) return { ok: false, message: apHostErrorMessage(error) }
+    showToast('AP host added.')
+    await refreshApHosts()
+    return { ok: true }
+  }
+
+  async function handleUpdateApHost(id, clean) {
+    const { data, error } = await supabase.from('ap_hosts').update(apHostToDbFields(clean)).eq('id', id).select('id')
+    if (error) return { ok: false, message: apHostErrorMessage(error) }
+    if (!data || data.length === 0) { await refreshApHosts(); return { ok: false, message: 'This host is no longer on the list. The list has been refreshed.' } }
+    showToast('AP host updated.')
+    await refreshApHosts()
+    return { ok: true }
+  }
+
+  async function handleDeleteApHost(host) {
+    const { data, error } = await supabase.from('ap_hosts').delete().eq('id', host.id).select('id')
+    if (error) { showToast(apHostErrorMessage(error, 'Could not remove the host. Please try again.'), 'error'); return { ok: false } }
+    await refreshApHosts()
+    if (!data || data.length === 0) { showToast('Nothing was removed: this host is no longer on the list.', 'error'); return { ok: false } }
+    showToast('AP host removed.')
+    return { ok: true }
+  }
+
+  // Signing the Code of Conduct (Update 54): a person signs for themselves, once. The screen has checked the three answers; the database checks
+  // them again, puts the department and the time there itself, and refuses a second signature. Answers { ok, message } so the reader can stay
+  // open with what was typed. When the database says it was already signed (another device, another tab) the copies are read again, so the
+  // reader shows the signed copy instead of the form.
+  async function handleSignConduct(clean) {
+    const me = currentUserRef.current
+    const { error } = await supabase.from('code_of_conduct_acceptances').insert(conductAcceptanceToDbFields(me.id, CURRENT_CODE_VERSION, clean))
+    if (error) {
+      await refreshConduct()
+      return { ok: false, message: conductErrorMessage(error) }
+    }
+    showToast('Code of Conduct signed.')
+    await refreshConduct()
+    return { ok: true }
   }
 
   // Marks every one of a member's jobs within the given day range as paid
@@ -726,6 +804,22 @@ export default function App() {
     return true
   }
 
+  // Update 54: the Director records days a member was away without telling the office. The database counts them against the member's leave days
+  // and checks every rule (today or the past only, one leave year, no overlap, a person who has leave days); the preview is its answer.
+  async function handlePreviewAbsence(start, end, memberId) {
+    const { data, error } = await supabase.rpc('leave_absence_preview', { p_member: memberId, p_start: start, p_end: end })
+    if (error || !data) return { ok: false, message: 'Could not check these dates. Please try again.', days: null, left_after: null }
+    return data
+  }
+
+  async function handleRecordAbsence({ memberId, startDate, endDate, reason }) {
+    const { error } = await supabase.from('leave_requests').insert({ member_id: memberId, start_date: startDate, end_date: endDate, reason: reason || null, no_notice: true, status: 'approved' })
+    if (error) { showToast(error.message || 'Could not record the absence.', 'error'); return false }
+    showToast('Absence recorded. The days were taken from their leave.')
+    await refreshLeave()
+    return true
+  }
+
   async function handleAdjustLeave({ memberId, days, note }) {
     const { error } = await supabase.from('leave_adjustments').insert({ member_id: memberId, leave_year: currentLeaveYear(leavePolicy.year_start_month), days, note })
     if (error) { showToast('Could not save the adjustment.', 'error'); return false }
@@ -916,7 +1010,7 @@ export default function App() {
 
   // After an import or restore: reload everything the admin sees.
   async function handleDataChanged() {
-    await Promise.all([refreshJobs(), refreshCustomers(), refreshExpenses(), refreshRetrievedRouters(), refreshLeave(), refreshContracts(), refreshBank(), refreshUsers(), refreshStockItems(), refreshStockIn(), refreshStockOut(), refreshPlaces(), refreshVisits(), refreshReceipts(), refreshReceiptMessages()])
+    await Promise.all([refreshJobs(), refreshCustomers(), refreshExpenses(), refreshRetrievedRouters(), refreshLeave(), refreshContracts(), refreshBank(), refreshUsers(), refreshStockItems(), refreshStockIn(), refreshStockOut(), refreshPlaces(), refreshVisits(), refreshReceipts(), refreshReceiptMessages(), refreshApHosts(), refreshConduct()])
   }
 
   async function handleAddStockIn(formData) {
@@ -1096,6 +1190,8 @@ export default function App() {
     onRefreshStaff: () => Promise.all([refreshUsers(), refreshBank()]),      // update 51: the Staff tab reads the staff and their bank details again
     header: {
       bank: bankDetails[currentUser.id], bankKnown: bankLoaded, onUploadAvatar: handleUploadAvatar, onRemoveAvatar: handleRemoveAvatar,
+      conduct: <ConductTab profile={currentUser} acceptances={conductRows} loaded={conductLoaded} error={conductError} onSign={handleSignConduct} />,
+      conductBadge: conductLoaded && !conductError && conductState(currentUser, conductRows) === 'unsigned' ? '1' : undefined,
       contract: <ContractCard contract={contracts[currentUser.id]} history={contractHistory.filter((h) => h.memberId === currentUser.id)} policyDays={leavePolicy.annual_days} heading />,
       leave: leaveSummary && leaveSummary.eligible === false ? undefined : (
         <LeavePanel userId={currentUser.id} isDirector={currentUser.isDirector}
@@ -1105,10 +1201,12 @@ export default function App() {
     },
     leave: {
       requests: leaveRequests, adjustments: leaveAdjustments, overview: leaveOverview, holidays, policy: leavePolicy, summary: leaveSummary,
-      onPreview: handlePreviewLeave, onDecide: handleDecideLeave, onCancelRequest: handleCancelLeave, onRecord: handleRecordLeave, onAdjust: handleAdjustLeave,
+      onPreview: handlePreviewLeave, onDecide: handleDecideLeave, onCancelRequest: handleCancelLeave, onRecord: handleRecordLeave, onPreviewAbsence: handlePreviewAbsence, onRecordAbsence: handleRecordAbsence, onAdjust: handleAdjustLeave,
       onSavePolicy: handleSaveLeavePolicy, onAddHoliday: handleAddHoliday, onRemoveHoliday: handleRemoveHoliday, onAddKenyanHolidays: handleAddKenyanHolidays,
     },
     contracts: { byMember: contracts, history: contractHistory, onSave: handleSaveContract },
+    apHosts: { rows: apHosts, error: apHostsError, onAdd: handleAddApHost, onUpdate: handleUpdateApHost, onDelete: handleDeleteApHost },
+    conduct: { rows: conductRows, loaded: conductLoaded, error: conductError },
     receipts: { rows: receipts, messages: receiptMessages, client: supabase, onRefresh: refreshReceipts, onRefreshMessages: refreshReceiptMessages, notify: showToast },
     routers: { rows: retrievedRouters, deviceItems, onAdd: handleAddRouter, onUpdate: handleUpdateRouter, onSetStatus: handleSetRouterStatus, onDelete: handleDeleteRouter,
       onIssue: handleIssueRouter, onUndoReissue: handleUndoReissue, onMarkWorking: handleMarkRouterWorking, onLink: handleLinkRouters, onSetItems: handleSetRouterItems, onRefresh: handleRefreshStock },
@@ -1118,6 +1216,6 @@ export default function App() {
     {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     {currentUser.role === 'admin'
       ? <AdminDashboard extras={extras} currentUser={currentUser} users={allUsers} jobs={jobs} customers={customers} expenses={expenses} stockItems={stockItems} stockIn={stockIn} stockOut={stockOut} places={places} visits={visits} onAddPlace={handleAddPlace} onRecordVisit={handleRecordVisit} onDeleteVisit={handleDeleteVisit} onSetPlaceActive={handleSetPlaceActive} onAssignEmployeeNumbers={handleAssignEmployeeNumbers} onDataChanged={handleDataChanged} onLogout={handleLogout} onAddJob={handleAddJob} onUpdateJob={handleUpdateJob} onDeleteJob={handleDeleteJob} onAssignJob={handleAssignJob} onPromote={handlePromote} onUpdateDepartment={handleUpdateDepartment} onUpdateProfile={handleUpdateProfile} accessCode={accessCode} onUpdateAccessCode={handleUpdateAccessCode} commissionRate={commissionRate} onUpdateCommissionRate={handleUpdateCommissionRate} onMarkCommissionPaid={handleMarkCommissionPaid} onUpdateCustomer={handleUpdateCustomer} onDeleteCustomer={handleDeleteCustomer} onMarkTransportPaid={handleMarkTransportPaid} onAddExpense={handleAddExpense} onAddService={handleAddService} onAttachReceipt={handleAttachReceipt} onApproveExpense={handleApproveExpense} onRejectExpense={handleRejectExpense} onMarkExpensePaid={handleMarkExpensePaid} onDeleteExpense={handleDeleteExpense} onViewReceipt={getReceiptUrl} onToggleTeamLead={handleToggleTeamLead} onSetDirector={handleSetDirector} onAddStockItem={handleAddStockItem} onUpdateStockItem={handleUpdateStockItem} onDeleteStockItem={handleDeleteStockItem} onAddStockIn={handleAddStockIn} onAddStockInBatch={handleAddStockInBatch} onAddStockOut={handleAddStockOut} />
-      : <MemberDashboard extras={extras} currentUser={currentUser} jobs={jobs.filter((j) => j.memberId === currentUser.id)} customers={customers} customerIdsWithJobs={customerIdsWithJobs} expenses={expenses.filter((e) => e.submittedBy === currentUser.id)} memberNames={memberNames} places={places} visits={visits} onAddPlace={handleAddPlace} onRecordVisit={handleRecordVisit} onDeleteVisit={handleDeleteVisit} onLogout={handleLogout} onAddJob={handleAddJob} onUpdateJob={handleUpdateJob} onDeleteJob={handleDeleteJob} onAddCustomer={handleAddCustomer} onUpdateCustomer={handleUpdateCustomer} onDeleteCustomer={handleDeleteCustomer} onUpdateProfile={handleUpdateProfile} onAddExpense={handleAddExpense} onAttachReceipt={handleAttachReceipt} onDeleteExpense={handleDeleteExpense} onViewReceipt={getReceiptUrl} commissionRate={commissionRate} />}
+      : <MemberDashboard extras={extras} currentUser={currentUser} jobs={jobs.filter((j) => j.memberId === currentUser.id)} customers={customers} customerIdsWithJobs={customerIdsWithJobs} expenses={expenses.filter((e) => e.submittedBy === currentUser.id)} memberNames={memberNames} places={places} visits={visits} onAddPlace={handleAddPlace} onRecordVisit={handleRecordVisit} onDeleteVisit={handleDeleteVisit} onLogout={handleLogout} onAddJob={handleAddJob} onUpdateJob={handleUpdateJob} onDeleteJob={handleDeleteJob} onAddCustomer={handleAddCustomer} onUpdateProfile={handleUpdateProfile} onAddExpense={handleAddExpense} onAttachReceipt={handleAttachReceipt} onDeleteExpense={handleDeleteExpense} onViewReceipt={getReceiptUrl} commissionRate={commissionRate} />}
   </>)
 }

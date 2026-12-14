@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Award, ChevronRight, Phone, Star, UserCog } from 'lucide-react'
+import { Award, ChevronRight, Phone, ScrollText, Star, UserCog } from 'lucide-react'
 import { EmptyState, SearchInput } from './shared'
 import Avatar from './Avatar'
+import { ConductBadge } from './CodeOfConduct'
 import { departmentLabel } from '../lib/helpers'
 import { describeMissing, incompleteProfiles, profileApplies } from '../lib/profileComplete'
+import { conductState, conductSummary } from '../lib/codeOfConduct'
 
 const DEPT_BADGE_CLASS = { sales: 'sns-badge-progress', technical: 'sns-badge-role', admin: 'sns-badge-pending' }
 
@@ -11,17 +13,24 @@ const DEPT_BADGE_CLASS = { sales: 'sns-badge-progress', technical: 'sns-badge-ro
 //   bankDetails / bankKnown (Update 51): the bank details of every member, and whether they have been read. A member who has not
 //   finished their profile gets a "Profile incomplete" badge (the same rule as the member's own banner and the database). While the
 //   bank details are not known the four bank fields are left out of the check instead of being reported as empty.
-export default function TeamList({ users, jobs, onViewMember, awayIds, contracts, bankDetails, bankKnown = false }) {
+//   conduct (Update 54): { rows, loaded, error }, the signed Codes of Conduct. Each member shows whether they have signed, and a line says how many have.
+export default function TeamList({ users, jobs, onViewMember, awayIds, absentIds = null, contracts, bankDetails, bankKnown = false, conduct = null }) {
   const [search, setSearch] = useState('')
   const [onlyIncomplete, setOnlyIncomplete] = useState(false)
+  const [onlyUnsigned, setOnlyUnsigned] = useState(false)
+  const conductKnown = Boolean(conduct && conduct.loaded && !conduct.error)
+  const conductRows = conductKnown ? conduct.rows : []
+  const signedInfo = useMemo(() => (conductKnown ? conductSummary(users, conductRows) : null), [conductKnown, users, conductRows])
+  const unsignedIds = useMemo(() => new Set(signedInfo ? signedInfo.unsigned.map((p) => p.id) : []), [signedInfo])
+  const unsignedOn = onlyUnsigned && unsignedIds.size > 0      // the filter lets go by itself once everybody has signed
   const bankChecked = Boolean(bankDetails) && bankKnown !== false
   const incomplete = useMemo(() => incompleteProfiles(users, bankDetails, { bankKnown: bankChecked }), [users, bankDetails, bankChecked])
   const held = users.filter(profileApplies).length              // the members the rule applies to: everyone but the admins
   const filterOn = onlyIncomplete && incomplete.size > 0        // the filter lets go by itself once nobody is left
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return users.filter((m) => (!filterOn || incomplete.has(m.id)) && (!q || [m.fullName, m.username, m.contact, m.employeeNumber, departmentLabel(m.department)].some((f) => String(f || '').toLowerCase().includes(q))))
-  }, [users, search, filterOn, incomplete])
+    return users.filter((m) => (!filterOn || incomplete.has(m.id)) && (!unsignedOn || unsignedIds.has(m.id)) && (!q || [m.fullName, m.username, m.contact, m.employeeNumber, departmentLabel(m.department)].some((f) => String(f || '').toLowerCase().includes(q))))
+  }, [users, search, filterOn, incomplete, unsignedOn, unsignedIds])
   if (!users.length) return <EmptyState message="No staff registered yet." />
   const n = incomplete.size
 
@@ -39,6 +48,13 @@ export default function TeamList({ users, jobs, onViewMember, awayIds, contracts
       )}
       {n === 0 && held > 0 && bankChecked && <p className="sns-text-faint" style={{ fontSize: '0.82rem', marginBottom: '0.8rem' }}>Every member has completed their profile.</p>}
       {!bankChecked && held > 0 && <p className="sns-text-faint" style={{ fontSize: '0.82rem', marginBottom: '0.8rem' }}>The bank details have not loaded, so only the rest of each profile was checked.</p>}
+      {signedInfo && signedInfo.total > 0 && (
+        <p className="flex items-center gap-2" style={{ fontSize: '0.82rem', marginBottom: '0.8rem', flexWrap: 'wrap' }}>
+          <ScrollText size={14} className="sns-text-faint" aria-hidden="true" />
+          <span className="sns-text-soft">Code of Conduct: <strong>{signedInfo.signed} of {signedInfo.total}</strong> {signedInfo.total === 1 ? 'member has' : 'members have'} signed.</span>
+          {unsignedIds.size > 0 && <button type="button" className="sns-btn-link" aria-pressed={unsignedOn} onClick={() => setOnlyUnsigned((v) => !v)}>{unsignedOn ? 'Show everyone' : 'Show only those who have not signed'}</button>}
+        </p>
+      )}
       {users.length > 6 && <div style={{ marginBottom: '0.8rem' }}><SearchInput value={search} onChange={setSearch} placeholder="Search staff by name, phone, number or department…" /></div>}
       {shown.length === 0 ? <EmptyState message="No staff match that search." /> : (
         <div className="sns-card" style={{ overflow: 'hidden' }}>
@@ -57,13 +73,14 @@ export default function TeamList({ users, jobs, onViewMember, awayIds, contracts
                       <p style={{ fontWeight: 600, fontSize: '0.9rem' }}>{m.fullName}</p>
                       {m.role === 'admin' && <span className="sns-badge sns-badge-role">{m.title || 'Admin'}</span>}
                       <span className={`sns-badge ${DEPT_BADGE_CLASS[m.department] || 'sns-badge-pending'}`}>{departmentLabel(m.department)}</span>
+                      {conductKnown && <ConductBadge person={m} acceptances={conductRows} />}
                       {missing && <span className="sns-badge sns-badge-profile" title={`Still missing: ${describeMissing(missing, missing.length)}`}><UserCog size={11} aria-hidden="true" /> Profile incomplete</span>}
                       {contracts && (contracts[m.id]
                         ? <span className={`sns-badge ${contracts[m.id].contractType === 'annual' ? 'sns-badge-done' : 'sns-badge-pending'}`} title="Contract">{contracts[m.id].contractType === 'annual' ? '1 year' : 'Short term'}</span>
                         : <span className="sns-badge sns-badge-role" title="No contract on file">No contract</span>)}
                       {m.isTeamLead && <span className="sns-badge" style={{ background: 'var(--confirmed-pale)', color: 'var(--confirmed)' }}><Star size={11} /> Team Lead</span>}
                       {m.isDirector && <span className="sns-badge" style={{ background: 'var(--stamp-pale)', color: 'var(--stamp-deep)' }}><Award size={11} /> Director</span>}
-                      {awayIds && awayIds.has(m.id) && <span className="sns-badge sns-badge-pending">On leave</span>}
+                      {awayIds && awayIds.has(m.id) && <span className="sns-badge sns-badge-pending">{absentIds && absentIds.has(m.id) ? 'Absent today' : 'On leave'}</span>}
                     </div>
                     <p className="flex items-center gap-2 sns-text-faint" style={{ fontSize: '0.75rem' }}>
                       <span className="flex items-center gap-1"><Phone size={11} /> {m.contact}</span>

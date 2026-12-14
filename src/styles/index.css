@@ -25,21 +25,6 @@
   --paper: #10161D; --card: #1A222B; --line: #2B3542; --line-soft: #222A34;
 }
 
-/* Update 52 -- Custom mode: the look of the sign-in page's brand panel for the whole app (deep navy, with soft curves in the bottom
-   corner; the curves are drawn further down, in the update 52 section). It is a dark mode, so it sets the same names dark mode does.
-   A few colours are a little different from the picture's, for reading: the small grey text is lighter than the picture's caption
-   (#737B82 is only 3.7:1 on this navy), and the blue and the reds are picked so that white on the blue buttons and the red text on
-   the cards all pass 4.5:1. A test checks this block (every name is set, and the reading contrast). */
-[data-theme="custom"] {
-  --ink: #FFFFFF; --ink-soft: #AEB2B6; --ink-faint: #8F9AA5;
-  --signal: #3A76C6; --signal-deep: #7DB1EC; --signal-pale: #1F3855;
-  --stamp: #F5904A; --stamp-deep: #FBB27D; --stamp-pale: #3A2A18;
-  --confirmed: #34C874; --confirmed-pale: #163825;
-  --danger: #E5705F; --danger-pale: #3D211C;
-  --overdue: #EC6F5E; --overdue-pale: #3D1E1A;
-  --paper: #16232E; --card: #1C2D3C; --line: #304457; --line-soft: #243648;
-}
-
 /* Smooth, not jarring, when the toggle is used. */
 .sns-shell, .sns-card, .sns-input, .sns-btn-primary, .sns-btn-secondary { transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
 
@@ -206,39 +191,16 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media print { .sns-group-row { display: table-row !important; } }
 
 /* ---- update 52 ---------------------------------------------------------------------------------------------------- */
-/* The mode menu in the header: Light mode, Dark mode, Custom mode. */
+/* The mode menu in the header: Light mode, Dark mode. */
 .sns-theme-menu { position: absolute; right: 0; top: calc(100% + 0.4rem); z-index: 40; min-width: 11.5rem; padding: 0.3rem; box-shadow: 0 14px 30px -12px rgba(0,0,0,0.35); }
 .sns-theme-option { display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0.55rem 0.7rem; border: none; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 0.85rem; font-weight: 500; text-align: left; cursor: pointer; }
 .sns-theme-option:hover, .sns-theme-option:focus-visible { background: var(--signal-pale); }
 .sns-theme-option.active { font-weight: 700; }
 .sns-theme-option .sns-theme-check { margin-left: auto; color: var(--signal-deep); }
 
-/* Custom mode, on a screen: the page is the navy and the two curves sit in the bottom right corner, as on the sign-in page. They are
-   fixed to the window and behind everything (z-index -1 under the page's own layers), so cards and tables are drawn on top and
-   stay easy to read. The curve colours are the ones in the picture (#152940 and #343339), drawn with the sign-in page's own shapes. */
-@media screen {
-  html[data-theme="custom"] { background: var(--paper); color-scheme: dark; }
-  html[data-theme="custom"] .sns-shell { background: transparent; }
-  html[data-theme="custom"] body::before {
-    content: ''; position: fixed; right: 0; bottom: 0; z-index: -1; pointer-events: none;
-    width: clamp(300px, 55vh, 720px); height: clamp(300px, 55vh, 720px);
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 400'%3E%3Cpath d='M400,120 C300,180 340,300 250,400 L400,400 Z' fill='%23152940'/%3E%3Cpath d='M400,220 C330,260 360,330 300,400 L400,400 Z' fill='%23343339'/%3E%3C/svg%3E") no-repeat right bottom / 100% 100%;
-  }
-  /* The ordinary hover colours are light in a dark mode, which would wash white text out; on this navy the buttons go a shade darker. */
-  [data-theme="custom"] .sns-btn-primary:hover:not(:disabled) { background: #2F65AE; }
-  [data-theme="custom"] .sns-btn-danger { color: #16232E; }
-  [data-theme="custom"] .sns-btn-danger:hover:not(:disabled) { background: #F08878; }
-}
-
-/* The sign-in page's own two curves (the left panel): the other modes keep the brand colours they have always used; Custom mode draws
-   them exactly as in the picture, the same colours and shapes as the curves behind the rest of the app. */
-[data-theme="custom"] .sns-auth-curves { opacity: 1 !important; }
-[data-theme="custom"] .sns-auth-curve-a { fill: #152940; opacity: 1; }
-[data-theme="custom"] .sns-auth-curve-b { fill: #343339; opacity: 1; }
-
 /* Printing always uses the light colours, whichever mode is on the screen (a dark page would print as pale text on white). */
 @media print {
-  :root[data-theme="dark"], :root[data-theme="custom"] {
+  :root[data-theme="dark"] {
     --ink: #16232E; --ink-soft: #4C5F72; --ink-faint: #8494A3;
     --signal: #1A4C93; --signal-deep: #123870; --signal-pale: #E7EFFA;
     --stamp: #F0781E; --stamp-deep: #D1620F; --stamp-pale: #FDF1E4;
@@ -248,4 +210,142 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     --paper: #F7F9FC; --card: #FFFFFF; --line: #E1E7F0; --line-soft: #EEF2F8;
   }
   .sns-theme-menu { display: none !important; }
+}
+
+/* ---- update 54 ---------------------------------------------------------------------------------------------------- */
+/* The tabs of the profile window can be more than a phone is wide (My profile, Leave, Code of Conduct, Data & Backup, Settings):
+   they scroll sideways instead of squeezing or wrapping. */
+.sns-tabbar { overflow-x: auto; scrollbar-width: thin; }
+.sns-tabbar > .sns-tab { flex-shrink: 0; white-space: nowrap; }
+
+/* The notice that asks a member to sign the Code of Conduct looks like the "please update your profile" notice above, but has names of
+   its own, so the two can never be taken for each other (by the screen, by a test, or by a style change made to one of them). */
+.sns-conduct-banner { display: flex; align-items: center; gap: 0.85rem; background: var(--stamp-pale); color: var(--ink); border: 1px solid var(--stamp); border-radius: 12px; padding: 0.85rem 1.1rem; margin-bottom: 1.25rem; font-size: 0.85rem; }
+.sns-conduct-banner-icon { flex-shrink: 0; color: var(--stamp-deep); }
+.sns-conduct-banner-text { flex: 1; min-width: 0; }
+.sns-conduct-banner-text p { overflow-wrap: anywhere; }
+.sns-conduct-banner-title { font-weight: 700; font-size: 0.92rem; margin-bottom: 0.15rem; }
+.sns-conduct-banner-btn { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 40rem) {
+  .sns-conduct-banner { flex-wrap: wrap; }
+  .sns-conduct-banner-text { flex-basis: calc(100% - 2.2rem); }
+  .sns-conduct-banner-btn { width: 100%; }
+}
+
+/* The Code of Conduct is set in Calibri, the font of the company's own document. A device without Calibri (a phone, a Mac without Office)
+   uses Carlito, whose letters are the same width, so the lines break in the same places. The files are Carlito, unchanged, under the SIL Open
+   Font Licence (src/assets/fonts/OFL.txt, also public/fonts/Carlito-OFL.txt). They are only downloaded when the Code is opened on such a device. */
+@font-face { font-family: 'Carlito'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/fonts/Carlito-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Carlito'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/fonts/Carlito-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'Carlito'; font-style: italic; font-weight: 400; font-display: swap; src: url('../assets/fonts/Carlito-Italic.woff2') format('woff2'); }
+
+/* The reader: the Code full screen over everything except a toast or a confirmation (60). The profile window under it is at 55. */
+body.sns-coc-open { overflow: hidden; }
+/* a message such as "Code of Conduct signed." goes to the bottom while the reader is open, so it never covers the Print and Close buttons of its top bar */
+body.sns-coc-open .sns-toast { top: auto !important; bottom: 1.2rem; }
+.sns-coc-overlay { position: fixed; inset: 0; z-index: 57; display: flex; flex-direction: column; background: rgba(15,23,36,0.84); }
+.sns-coc-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; padding: 0.6rem 1rem; background: var(--card); color: var(--ink); border-bottom: 1px solid var(--line); }
+.sns-coc-bar-title { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; font-size: 0.95rem; min-width: 0; margin: 0; }
+.sns-coc-bar-date { font-weight: 400; color: var(--ink-faint); font-size: 0.82rem; }
+.sns-coc-bar-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.sns-coc-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 1.25rem 0.75rem 2rem; }
+
+/* The page itself: always a white sheet with dark writing, whatever mode the app is in. */
+.sns-coc-paper { position: relative; box-sizing: border-box; max-width: 50rem; margin: 0 auto; padding: 2.4rem 2.6rem 1.6rem; overflow: hidden;
+  background: #FFFFFF; color: #1E2A36; box-shadow: 0 12px 48px rgba(0,0,0,0.45);
+  font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; font-size: 1.0625rem; line-height: 1.6;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.sns-coc-paper > * { position: relative; z-index: 1; }
+.sns-coc-paper > .sns-coc-watermark { position: absolute; z-index: 0; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0.07; pointer-events: none; user-select: none; }
+.sns-coc-watermark img { width: 78%; height: auto; }
+.sns-coc-letterhead { display: flex; align-items: center; gap: 1rem; padding-bottom: 0.9rem; }
+.sns-coc-logo { width: 13.5rem; max-width: 45%; height: auto; flex-shrink: 0; }
+.sns-coc-vrule { width: 1px; align-self: stretch; background: #C8D0DC; flex-shrink: 0; }
+.sns-coc-contact { display: grid; grid-template-columns: auto 1fr; column-gap: 1.25rem; row-gap: 0.1rem; margin: 0; flex: 1; min-width: 0; font-size: 0.9rem; line-height: 1.45; }
+.sns-coc-contact dt { font-weight: 700; }
+.sns-coc-contact dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.sns-coc-contact a { color: #0563C1; text-decoration: underline; }
+.sns-coc-line { display: block; }
+/* a thin blue line with a short orange stripe at one end, as on the company's letterhead and footer */
+.sns-coc-rule { position: relative; height: 1px; background: #0074CC; margin: 0.25rem 0 1.1rem; }
+.sns-coc-rule::before { content: ''; position: absolute; left: 0; top: -1px; width: 20%; height: 3px; background: #E88500; }
+.sns-coc-rule.right { margin: 0 0 0.2rem; }
+.sns-coc-rule.right::before { left: auto; right: 0; }
+.sns-coc-date { margin: 0 0 0.5rem; }
+.sns-coc-title { margin: 0.35rem 0 0.4rem; font-size: 1.5rem; font-weight: 400; color: #2E74B5; line-height: 1.3; }
+.sns-coc-subtitle { margin: 0 0 0.5rem; font-style: italic; }
+.sns-coc-h2 { margin: 1.1rem 0 0.2rem; font-size: 1.17rem; font-weight: 400; color: #2E74B5; line-height: 1.35; }
+.sns-coc-p { margin: 0 0 0.5rem; }
+.sns-coc-sub { margin: 0.7rem 0 0.1rem; font-weight: 700; }
+.sns-coc-ul, .sns-coc-ol { margin: 0.15rem 0 0.6rem; padding-left: 2.4rem; }
+.sns-coc-ul { list-style: disc; }
+.sns-coc-ol { list-style: decimal; }
+.sns-coc-ul li, .sns-coc-ol li { margin: 0 0 0.15rem; padding-left: 0.35rem; }
+.sns-coc-footer { margin-top: 1.6rem; text-align: center; }
+.sns-coc-tagline { display: flex; align-items: center; justify-content: center; gap: 0.4rem; flex-wrap: wrap; margin: 0.7rem 0 0.15rem; font-weight: 700; }
+.sns-coc-tagline img { height: 1.6rem; width: auto; margin-right: 0.15rem; }
+.sns-coc-tagline b:nth-of-type(1) { color: #0074CC; }
+.sns-coc-tagline b:nth-of-type(2) { color: #E88500; }
+.sns-coc-footline { margin: 0; font-size: 0.72rem; color: #5C6878; }
+
+/* ☐ and ☒, drawn: an empty square, and a square with a tick */
+.sns-coc-box { flex-shrink: 0; position: relative; display: inline-block; width: 1.1rem; height: 1.1rem; box-sizing: border-box; border: 1.5px solid #1E2A36; background: #FFFFFF; border-radius: 2px; vertical-align: -0.15em; }
+.sns-coc-box.on::after, .sns-coc-choice input:checked + .sns-coc-box::after { content: ''; position: absolute; left: 30%; top: 6%; width: 30%; height: 60%; border: solid #1A4C93; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.sns-coc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sns-coc-dept { display: inline-flex; align-items: center; gap: 0.4rem; margin-right: 1.3rem; }
+.sns-coc-deptline { margin: 0.8rem 0 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.sns-coc-faint { color: #5C6878; font-size: 0.85rem; }
+
+/* what the person typed, on the lines at the bottom (the signature) */
+.sns-coc-signed { margin: 0.7rem 0 0; }
+.sns-coc-signed > div { display: flex; gap: 0.6rem; align-items: baseline; flex-wrap: wrap; margin: 0 0 0.5rem; }
+.sns-coc-signed dt { font-weight: 700; flex: 0 0 8.5rem; }
+.sns-coc-signed dd { margin: 0; flex: 1; min-width: 12rem; padding: 0 0.3rem; border-bottom: 1px solid #1E2A36; overflow-wrap: anywhere; }
+.sns-coc-signed dd.sns-coc-depts { border-bottom: none; padding: 0; }
+
+/* the answer: Agree or Disagree, then the details */
+.sns-coc-answer { margin: 0.8rem 0 0; padding: 1rem 1.1rem 1.1rem; border: 1px solid #C8D0DC; border-radius: 8px; background: #F7F9FC; }
+.sns-coc-answer-title { margin: 0 0 0.3rem; font-weight: 700; }
+.sns-coc-choices { display: flex; gap: 1.8rem; flex-wrap: wrap; margin: 0 0 0.3rem; }
+.sns-coc-choice { position: relative; display: inline-flex; align-items: center; gap: 0.55rem; padding: 0.3rem 0; font-weight: 700; cursor: pointer; }
+.sns-coc-choice input { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 1.4rem; height: 1.4rem; margin: 0; opacity: 0; cursor: pointer; }
+.sns-coc-choice input:focus-visible + .sns-coc-box { outline: 2px solid #2E74B5; outline-offset: 2px; }
+.sns-coc-note { margin: 0.6rem 0 0; padding: 0.7rem 0.85rem; background: #FDF1E4; border-left: 4px solid #E88500; border-radius: 4px; font-size: 0.95rem; }
+.sns-coc-hint { margin: 0.4rem 0 0.2rem; font-size: 0.95rem; }
+.sns-coc-form { margin-top: 0.5rem; }
+.sns-coc-field { margin: 0.7rem 0 0; }
+.sns-coc-field label { display: block; margin-bottom: 0.2rem; font-weight: 700; }
+.sns-coc-input { display: block; width: 100%; box-sizing: border-box; padding: 0.55rem 0.7rem; font: inherit; color: #1E2A36; background: #FFFFFF; border: 1px solid #7B8798; border-radius: 6px; }
+.sns-coc-input:focus { outline: 2px solid #2E74B5; outline-offset: 1px; border-color: #2E74B5; }
+.sns-coc-input[aria-invalid="true"] { border-color: #B3432F; }
+.sns-coc-err { margin: 0.3rem 0 0; font-size: 0.9rem; color: #B3432F; }
+.sns-coc-submit { margin-top: 1rem; padding: 0.65rem 1.7rem; font: inherit; font-weight: 700; color: #FFFFFF; background: #1A4C93; border: none; border-radius: 8px; cursor: pointer; }
+.sns-coc-submit:hover { background: #123870; }
+.sns-coc-submit:disabled { opacity: 0.6; cursor: default; }
+
+@media (max-width: 40rem) {
+  .sns-coc-scroll { padding: 0.6rem 0.4rem 1.5rem; }
+  .sns-coc-paper { padding: 1.2rem 1rem 1rem; font-size: 1rem; }
+  .sns-coc-letterhead { flex-direction: column; align-items: stretch; gap: 0.7rem; }
+  .sns-coc-logo { align-self: center; width: 12rem; max-width: 70%; }
+  .sns-coc-vrule { display: none; }
+  .sns-coc-title { font-size: 1.3rem; }
+  .sns-coc-ul, .sns-coc-ol { padding-left: 1.7rem; }
+  .sns-coc-signed dt { flex-basis: 100%; }
+  .sns-coc-bar-date { display: none; }
+}
+
+/* Printing the signed copy prints the document alone: A4, no screen furniture, the watermark on every page. */
+@media print {
+  @page { size: A4; margin: 15mm 15mm 16mm; }
+  body.sns-coc-open { overflow: visible !important; background: #FFFFFF !important; }
+  body.sns-coc-open #root { display: none !important; }
+  .sns-coc-overlay { position: static !important; display: block !important; background: none !important; }
+  .sns-coc-scroll { overflow: visible !important; padding: 0 !important; }
+  .sns-coc-bar { display: none !important; }
+  .sns-coc-paper { max-width: none !important; padding: 0 !important; box-shadow: none !important; overflow: visible !important; font-size: 11pt; line-height: 1.5; }
+  .sns-coc-paper > .sns-coc-watermark { position: fixed; z-index: -1; }
+  .sns-coc-h2, .sns-coc-sub { break-after: avoid; page-break-after: avoid; }
+  .sns-coc-paper li, .sns-coc-signed > div { break-inside: avoid; page-break-inside: avoid; }
+  .sns-coc-footer { break-inside: avoid; }
 }

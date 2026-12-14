@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
-import { AlertCircle, ArrowLeft, Plane, Calendar, CheckCircle2, ClipboardCheck, Clipboard, Clock, Pencil, Plus, Receipt, Trash2, UserPlus, Users, Wallet } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Plane, Calendar, CheckCircle2, ClipboardCheck, Clipboard, Clock, Eye, Plus, Receipt, UserPlus, Users, Wallet } from 'lucide-react'
 import Header from './Header'
 import ProfileBanner from './ProfileBanner'
+import { ConductBanner } from './CodeOfConduct'
+import CustomerViewModal from './CustomerViewModal'
 import JobFormModal from './JobForm'
 import JobsTable from './JobsTable'
 import CustomerFormModal from './CustomerForm'
@@ -13,10 +15,11 @@ import { formatKSh, formatDate, isOverdue, isInPeriod, getPeriodRange, isInRange
 import FieldVisits from './FieldVisits'
 import { analyzePlaces } from '../lib/visitsIntel'
 import { jobFilingGate } from '../lib/profileComplete'
+import { conductState } from '../lib/codeOfConduct'
 import { MapPin } from 'lucide-react'
 
 
-export default function MemberDashboard({ extras, currentUser, jobs, customers, customerIdsWithJobs, expenses, memberNames, places, visits, onAddPlace, onRecordVisit, onDeleteVisit, onLogout, onAddJob, onUpdateJob, onDeleteJob, onAddCustomer, onUpdateCustomer, onDeleteCustomer, onUpdateProfile, onAddExpense, onAttachReceipt, onDeleteExpense, onViewReceipt, commissionRate }) {
+export default function MemberDashboard({ extras, currentUser, jobs, customers, customerIdsWithJobs, expenses, memberNames, places, visits, onAddPlace, onRecordVisit, onDeleteVisit, onLogout, onAddJob, onUpdateJob, onDeleteJob, onAddCustomer, onUpdateProfile, onAddExpense, onAttachReceipt, onDeleteExpense, onViewReceipt, commissionRate }) {
   const [profileRequest, setProfileRequest] = useState(null)
   const leaveSummary = extras && extras.leave && extras.leave.summary
   const [view, setView] = useState('home') // 'home' | 'all' | 'pending' | 'today' | 'assigned' | 'customers' | 'visits' | 'expenses'
@@ -25,8 +28,7 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
   const [showForm, setShowForm] = useState(false)
   const [editingJob, setEditingJob] = useState(null)
   const [showCustomerForm, setShowCustomerForm] = useState(false)
-  const [editingCustomer, setEditingCustomer] = useState(null)
-  const [confirmDeleteCustomer, setConfirmDeleteCustomer] = useState(null)
+  const [viewingCustomer, setViewingCustomer] = useState(null)      // a customer being looked at (Update 54: members only look; an admin changes or deletes)
   const [showExpenseForm, setShowExpenseForm] = useState(false)
   const [printing, setPrinting] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
@@ -41,6 +43,11 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
     [currentUser, headerExtras.bank, headerExtras.bankKnown],
   )
   const openProfile = () => setProfileRequest({ tab: 'profile', n: Date.now() })
+  // Update 54: until the Code of Conduct is signed, a notice says so (once it is known that it is not signed: nobody is told before the signed
+  // copies have been read, and nobody is told when they could not be read).
+  const conduct = (extras && extras.conduct) || null
+  const conductPending = Boolean(conduct && conduct.loaded && !conduct.error && conductState(currentUser, conduct.rows) === 'unsigned')
+  const openConduct = () => setProfileRequest({ tab: 'conduct', n: Date.now() })
 
   const isSales = currentUser.department === 'sales'
   const visitStats = useMemo(() => (isSales ? analyzePlaces({ places: places || [], visits: visits || [], customers, today: toDateInputValue(new Date()) }) : []), [isSales, places, visits, customers])
@@ -108,6 +115,7 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
       <main className="max-w-6xl mx-auto px-4 sm:px-6" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
 
         <ProfileBanner missing={profileGate.missing} onOpen={openProfile} />
+        <ConductBanner state={conductPending ? 'unsigned' : 'signed'} onOpen={openConduct} />
 
         {stats.overdue > 0 && (
           <div className="sns-alert-banner" style={{ marginBottom: '1.25rem' }}>
@@ -138,9 +146,7 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
               <NavCard icon={Calendar} label="Jobs today" description={`${todayJobs.length} filed today`} onClick={() => setView('today')} />
               <NavCard icon={ClipboardCheck} label="Assigned to me" description={`${assignedJobs.length} from admin`} onClick={() => setView('assigned')} />
               <NavCard icon={UserPlus} label="Record new customer" description={COMMISSION_DEPARTMENTS.includes(currentUser.department) ? `Earn KSh ${commissionRate} commission` : 'Log a lead for follow-up'} onClick={() => setShowCustomerForm(true)} />
-              {isSales && (
-                <NavCard icon={Users} label="My customers" description={`${myCustomers.length} recorded`} onClick={() => setView('customers')} />
-              )}
+              <NavCard icon={Users} label="My customers" description={`${myCustomers.length} recorded`} onClick={() => setView('customers')} />
               {isSales && (
                 <NavCard icon={MapPin} label="Field visits" description={`${(visits || []).filter((v) => v.visitedBy === currentUser.id).length} visits recorded · where to go next`} onClick={() => setView('visits')} badge={revisitCount} />
               )}
@@ -161,7 +167,8 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
               <button onClick={() => setView('home')} className="sns-btn-secondary" style={{ padding: '0.5rem' }} title="Back to dashboard"><ArrowLeft size={16} /></button>
               <h2 className="sns-display" style={{ fontSize: '1.1rem', fontWeight: 700 }}>My customers</h2>
             </div>
-            <div className="grid grid-cols-3 gap-3" style={{ marginBottom: '1rem', maxWidth: '30rem' }}>
+            <p className="sns-text-soft" style={{ fontSize: '0.84rem', marginBottom: '1rem' }}>The customers you recorded. You can look at them here. Only an admin can change or delete a customer, so ask an admin if something needs correcting.</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3" style={{ marginBottom: '1rem', maxWidth: '30rem' }}>
               <StatCard label="Customers recorded" value={myCustomers.length} icon={Users} />
               <StatCard label="New this month" value={newThisMonthCustomers.length} icon={UserPlus} tone="success" />
               <StatCard label="Commission earned" value={formatKSh(myCustomers.filter((c) => !c.commissionExempt).length * commissionRate)} icon={Wallet} tone="success" />
@@ -202,8 +209,7 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
                           </td>
                           <td>
                             <div className="flex items-center justify-end gap-1">
-                              <button onClick={() => { setEditingCustomer(c); setShowCustomerForm(true) }} title="Edit" className="sns-icon-btn"><Pencil size={15} /></button>
-                              <button onClick={() => setConfirmDeleteCustomer(c)} title="Delete" className="sns-icon-btn danger"><Trash2 size={15} /></button>
+                              <button type="button" onClick={() => setViewingCustomer(c)} title="View" aria-label={`View ${c.fullName}`} className="sns-icon-btn"><Eye size={15} /></button>
                             </div>
                           </td>
                         </tr>
@@ -293,13 +299,9 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
       )}
       {showCustomerForm && (
         <CustomerFormModal
-          initialCustomer={editingCustomer}
-          onClose={() => { setShowCustomerForm(false); setEditingCustomer(null) }}
-          onSave={async (data) => {
-            if (editingCustomer) await onUpdateCustomer(editingCustomer.id, data)
-            else await onAddCustomer(data)
-            setShowCustomerForm(false); setEditingCustomer(null)
-          }}
+          initialCustomer={null}
+          onClose={() => setShowCustomerForm(false)}
+          onSave={async (data) => { await onAddCustomer(data); setShowCustomerForm(false) }}
         />
       )}
       {showExpenseForm && (
@@ -308,13 +310,12 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
           onSave={async (data) => { await onAddExpense(data); setShowExpenseForm(false) }}
         />
       )}
-      {confirmDeleteCustomer && (
-        <ConfirmDialog
-          title="Delete customer"
-          message={`Are you sure you want to delete ${confirmDeleteCustomer.fullName}? This cannot be undone.`}
-          danger
-          onCancel={() => setConfirmDeleteCustomer(null)}
-          onConfirm={async () => { await onDeleteCustomer(confirmDeleteCustomer.id); setConfirmDeleteCustomer(null) }}
+      {viewingCustomer && (
+        <CustomerViewModal
+          customer={viewingCustomer}
+          showRecordedBy={false}
+          commission={viewingCustomer.commissionExempt ? 'none' : viewingCustomer.commissionPaidAt ? 'paid' : 'unpaid'}
+          onClose={() => setViewingCustomer(null)}
         />
       )}
       {confirmDelete && (

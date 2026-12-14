@@ -19,16 +19,16 @@ import CustomerFormModal from './CustomerForm'
 import EmployeeNumberBar from './EmployeeNumberBar'
 import { DatabaseBackup } from 'lucide-react'
 import { daysSince } from '../lib/dataCore'
-import { awayNowIds } from '../lib/leave'
+import { absentNowIds, awayNowIds } from '../lib/leave'
 import LeaveAdmin from './LeaveAdmin'
 import ExpenseSummary from './ExpenseSummary'
 import StaffDetail from './StaffDetail'
 import CustomersTab from './CustomersTab'
-import { SubscriptionBadge } from './CustomerReceipts'
-import { describeSubscription, groupReceipts, subscriptionOf } from '../lib/subscription'
+import CustomerViewModal from './CustomerViewModal'
+import { groupReceipts, subscriptionOf } from '../lib/subscription'
 import ServiceFormModal from './ServiceForm'
-import { ConfirmDialog, EmptyState, EntryTypeChoice, FormField, PeriodSelector, SearchInput, StatCard, StatusBadge, StatusFilterSelect } from './shared'
-import { JOB_TYPES, PRIORITY_OPTIONS, CHART_COLORS, COMMISSION_DEPARTMENTS, departmentLabel, formatKSh, formatDate, formatDateTime, isOverdue, isInPeriod, getPeriodRange, isInRange, shiftAnchor, toWhatsAppNumber } from '../lib/helpers'
+import { ConfirmDialog, EmptyState, EntryTypeChoice, FormField, PeriodSelector, SearchInput, StatCard, StatusFilterSelect } from './shared'
+import { JOB_TYPES, PRIORITY_OPTIONS, CHART_COLORS, COMMISSION_DEPARTMENTS, departmentLabel, formatKSh, formatDate, isOverdue, isInPeriod, getPeriodRange, isInRange, shiftAnchor, toWhatsAppNumber } from '../lib/helpers'
 
 export default function AdminDashboard({ extras, currentUser, users, jobs, customers, expenses, stockItems, stockIn, stockOut, places, visits, onAddPlace, onRecordVisit, onDeleteVisit, onSetPlaceActive, onDataChanged, onLogout, onAddJob, onUpdateJob, onDeleteJob, onAssignJob, onPromote, onUpdateDepartment, onUpdateProfile, accessCode, onUpdateAccessCode, commissionRate, onUpdateCommissionRate, onMarkCommissionPaid, onUpdateCustomer, onAssignEmployeeNumbers, onDeleteCustomer, onMarkTransportPaid, onAddExpense, onAddService, onApproveExpense, onRejectExpense, onAttachReceipt, onMarkExpensePaid, onDeleteExpense, onViewReceipt, onToggleTeamLead, onSetDirector, onAddStockItem, onUpdateStockItem, onDeleteStockItem, onAddStockIn, onAddStockInBatch, onAddStockOut }) {
   const backupDays = daysSince(extras && extras.lastBackup && extras.lastBackup.at)
@@ -44,6 +44,7 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
   const pendingLeave = leaveRequests.filter((r) => r.status === 'pending').length
   const waitingExpenses = (expenses || []).filter((e) => e.status === 'Requested').length
   const awayIds = useMemo(() => awayNowIds(leaveRequests), [leaveRequests])
+  const absentIds = useMemo(() => absentNowIds(leaveRequests), [leaveRequests])
   const [tab, setTab] = useState('overview')
   // Update 51: the staff list says who has not finished their profile, so it must not show what was true when the admin signed in.
   // The staff and their bank details are read again each time the Staff tab is opened, and when the app comes back to the front
@@ -228,6 +229,7 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
             onPromote={onPromote} onToggleTeamLead={onToggleTeamLead} onSetDirector={onSetDirector} onUpdateDepartment={onUpdateDepartment}
             contract={extras && extras.contracts && extras.contracts.byMember[viewingStaff.id]} contractHistory={((extras && extras.contracts && extras.contracts.history) || []).filter((h) => h.memberId === viewingStaff.id)}
             canEditContract={Boolean(currentUser.isDirector)} onSaveContract={extras && extras.contracts && extras.contracts.onSave} policyDays={(extras && extras.leave && extras.leave.policy && extras.leave.policy.annual_days) || 21}
+            conduct={(extras && extras.conduct) || null}
             onOpenCustomers={(id) => { setCustomersFocus(id); setViewingStaffId(null); setTab('customers') }} />
         </main>
         {editMemberModal}
@@ -393,11 +395,11 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
               <div>
                 <button type="button" onClick={() => setStaffView('list')} className="sns-btn-secondary" style={{ marginBottom: '1rem' }}><ArrowLeft size={15} /> All staff</button>
                 <LeaveAdmin users={users} requests={leaveRequests} adjustments={extras.leave.adjustments} overview={extras.leave.overview} holidays={extras.leave.holidays} policy={extras.leave.policy} currentUser={currentUser} contracts={extras.contracts && extras.contracts.byMember}
-                  onDecide={extras.leave.onDecide} onCancelRequest={extras.leave.onCancelRequest} onRecord={extras.leave.onRecord} onPreview={extras.leave.onPreview} onAdjust={extras.leave.onAdjust}
+                  onDecide={extras.leave.onDecide} onCancelRequest={extras.leave.onCancelRequest} onRecord={extras.leave.onRecord} onPreview={extras.leave.onPreview} onRecordAbsence={extras.leave.onRecordAbsence} onPreviewAbsence={extras.leave.onPreviewAbsence} onAdjust={extras.leave.onAdjust}
                   onSavePolicy={extras.leave.onSavePolicy} onAddHoliday={extras.leave.onAddHoliday} onRemoveHoliday={extras.leave.onRemoveHoliday} onAddKenyanHolidays={extras.leave.onAddKenyanHolidays} />
               </div>
             ) : (
-              <TeamList users={users} jobs={jobs} onViewMember={(m) => setViewingStaffId(m.id)} awayIds={awayIds} contracts={extras && extras.contracts && extras.contracts.byMember} bankDetails={extras && extras.bankDetails} bankKnown={bankKnown} />
+              <TeamList users={users} jobs={jobs} onViewMember={(m) => setViewingStaffId(m.id)} awayIds={awayIds} absentIds={absentIds} contracts={extras && extras.contracts && extras.contracts.byMember} bankDetails={extras && extras.bankDetails} bankKnown={bankKnown} conduct={extras && extras.conduct} />
             )}
           </div>
         )}
@@ -513,7 +515,8 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
 
         {tab === 'customers' && (
           <CustomersTab key={customersFocus || 'all'} customers={customers} users={users} userMap={userMap} initialMemberId={customersFocus} onView={setViewingCustomer} onEdit={setEditingCustomer} onPrint={setPrintingCustomer} onDelete={setConfirmDeleteCustomer} onOpenStaff={(id) => setViewingStaffId(id)}
-            receipts={receipts} messages={receiptsApi.messages || []} client={receiptsApi.client} isDirector={Boolean(currentUser.isDirector)} onReceiptsChanged={receiptsApi.onRefresh} onMessagesChanged={receiptsApi.onRefreshMessages} notify={receiptsApi.notify} />
+            receipts={receipts} messages={receiptsApi.messages || []} client={receiptsApi.client} isDirector={Boolean(currentUser.isDirector)} onReceiptsChanged={receiptsApi.onRefresh} onMessagesChanged={receiptsApi.onRefreshMessages} notify={receiptsApi.notify}
+            apHosts={(extras && extras.apHosts) || null} />
         )}
 
 
@@ -768,58 +771,6 @@ function CommissionRateSettings({ commissionRate, onUpdate }) {
           </button>
         </div>
       </FormField>
-    </div>
-  )
-}
-
-function CustomerViewModal({ customer, recordedByName, displayStatus, subscription, onClose, onPrint }) {
-  return (
-    <div className="no-print flex items-center justify-center p-4" style={{ position: 'fixed', inset: 0, background: 'rgba(27,36,48,0.55)', zIndex: 50 }}>
-      <div className="sns-card sns-fade-in" style={{ width: '100%', maxWidth: '26rem' }}>
-        <div className="flex items-center justify-between sns-border-b" style={{ padding: '1.1rem 1.4rem' }}>
-          <h3 className="sns-display" style={{ fontWeight: 700 }}>{customer.fullName}</h3>
-          <button onClick={onClose} className="sns-icon-btn"><Eye size={18} style={{ opacity: 0 }} /></button>
-        </div>
-        <div style={{ padding: '1.4rem' }} className="space-y-3">
-          <div className="flex items-center justify-between" style={{ fontSize: '0.85rem' }}>
-            <span className="sns-text-faint">Contact</span><span style={{ fontWeight: 600 }}>{customer.contact}</span>
-          </div>
-          <div className="flex items-center justify-between" style={{ fontSize: '0.85rem' }}>
-            <span className="sns-text-faint">Location</span><span style={{ fontWeight: 600 }}>{customer.location}</span>
-          </div>
-          <div className="flex items-center justify-between" style={{ fontSize: '0.85rem' }}>
-            <span className="sns-text-faint">Package installed</span><span style={{ fontWeight: 600 }}>{customer.interestedPackage || '—'}</span>
-          </div>
-          <div className="flex items-center justify-between" style={{ fontSize: '0.85rem' }}>
-            <span className="sns-text-faint">Wants service on</span><span style={{ fontWeight: 600 }}>{customer.desiredDate ? formatDate(customer.desiredDate) : '—'}</span>
-          </div>
-          <div className="flex items-center justify-between" style={{ fontSize: '0.85rem' }}>
-            <span className="sns-text-faint">Recorded by</span><span style={{ fontWeight: 600 }}>{recordedByName || '—'}</span>
-          </div>
-          <div className="flex items-center justify-between" style={{ fontSize: '0.85rem' }}>
-            <span className="sns-text-faint">Recorded</span><span style={{ fontWeight: 600 }}>{formatDateTime(customer.createdAt)}</span>
-          </div>
-          <div className="flex items-center justify-between" style={{ fontSize: '0.85rem' }}>
-            <span className="sns-text-faint">Status</span><StatusBadge status={displayStatus} />
-          </div>
-          {subscription && (
-            <div className="flex items-center justify-between" style={{ fontSize: '0.85rem', gap: '1rem' }}>
-              <span className="sns-text-faint">Subscription</span>
-              <span style={{ textAlign: 'right' }}><SubscriptionBadge sub={subscription} /><span className="sns-text-faint" style={{ display: 'block', fontSize: '0.74rem', marginTop: '0.2rem' }}>{describeSubscription(subscription, new Date())}</span></span>
-            </div>
-          )}
-          {customer.notes && (
-            <div>
-              <p className="sns-text-faint" style={{ fontSize: '0.85rem', marginBottom: '0.25rem' }}>Notes</p>
-              <p style={{ fontSize: '0.85rem', whiteSpace: 'pre-wrap' }}>{customer.notes}</p>
-            </div>
-          )}
-          <div className="flex gap-3" style={{ paddingTop: '0.6rem' }}>
-            <button type="button" onClick={onClose} className="sns-btn-secondary" style={{ flex: 1 }}>Close</button>
-            <button type="button" onClick={onPrint} className="sns-btn-primary" style={{ flex: 1 }}><Printer size={15} /> Print</button>
-          </div>
-        </div>
-      </div>
     </div>
   )
 }

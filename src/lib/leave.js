@@ -27,6 +27,8 @@ export function formatLeaveRange(start, end) {
 
 export function onLeaveOn(requests, dateStr) { return requests.filter((r) => r.status === 'approved' && r.startDate <= dateStr && dateStr <= r.endDate) }
 export function awayNowIds(requests, today = isoDate(new Date())) { return new Set(onLeaveOn(requests, today).map((r) => r.memberId)) }
+// Update 54: the members whose leave today is an absence without notice (a part of awayNowIds). They are shown as "Absent", not "On leave".
+export function absentNowIds(requests, today = isoDate(new Date())) { return new Set(onLeaveOn(requests, today).filter((r) => r.noNotice).map((r) => r.memberId)) }
 export function upcomingLeave(requests, today = isoDate(new Date()), withinDays = 45) {
   const limit = isoDate(addDays(parse(today), withinDays))
   return requests.filter((r) => r.status === 'approved' && r.endDate >= today && r.startDate <= limit).sort((a, b) => a.startDate.localeCompare(b.startDate))
@@ -36,6 +38,26 @@ export function canCancel(request, userId, isDirector, today = isoDate(new Date(
   if (request.status === 'pending') return request.memberId === userId || Boolean(isDirector)
   if (request.status === 'approved') return Boolean(isDirector) || (request.memberId === userId && request.startDate > today)
   return false
+}
+
+// ---- an absence without notice (Update 54) ------------------------------------------------------------------------------------
+// A member was away and did not tell the office. Only the Director records it, afterwards, and it is counted against the member's leave days
+// like any approved leave. This is what the Director is told before saving, from the database's own answer (leave_absence_preview):
+// { ok, days, message, left_after }. Returns { ok, warn, text }; "warn" is true when the absence takes the person past their allowance.
+export const NO_NOTICE_LABEL = 'No notice'
+// The two things the screen can tell before asking the database, in the database's own words (so the Director reads the same sentence either way)
+export const ABSENCE_MESSAGES = {
+  backwards: 'The last day of the absence cannot be before the first day.',
+  future: 'An absence without notice can only be recorded for today or for days that have passed.',
+}
+export function describeAbsencePreview(preview, personName) {
+  if (!preview) return null
+  if (!preview.ok) return { ok: false, warn: false, text: preview.message || 'These dates cannot be recorded.' }
+  const first = String(personName || '').trim().split(/\s+/)[0] || 'They'
+  const taken = `${dayCount(preview.days)} will be taken from ${first === 'They' ? 'their' : `${first}'s`} leave.`
+  if (preview.left_after == null) return { ok: true, warn: false, text: taken }
+  if (preview.left_after < 0) return { ok: true, warn: true, text: `${taken} That is more than they have left: ${first === 'They' ? 'they' : first} will be ${dayCount(-preview.left_after)} over the allowance.` }
+  return { ok: true, warn: false, text: `${taken} ${first === 'They' ? 'They' : first} will have ${dayCount(preview.left_after)} left this leave year.` }
 }
 
 // ---- Kenyan public holidays, for the Director to add in one click ---------------------------------------------

@@ -32,9 +32,17 @@ const data = {
   retrieved_routers: [{ id: 1, retrieved_date: '2026-10-10', customer_id: 1, customer_name: 'Amina Hassan', customer_contact: '0712345678', location: 'Diani', router_model: 'ONU', stock_item_id: 2, stock_in_id: 3, writeoff_stock_out_id: null, serial_number: 'ZTE777', reason: 'failed_to_pay', reason_notes: '3 months behind', amount_owed: 4500, condition: 'working', accessories: 'Power adapter', status: 'in_store', status_note: null, status_updated_at: null, status_updated_by: null, retrieved_by: T, recorded_by: T, created_at: ts }],
   customer_receipts: [{ id: 1, customer_id: 1, customer_name: 'Amina Hassan', customer_contact: '0712345678', receipt_no: 'SNS/26/1008', mpesa_code: 'UKL41383DB', amount: 2000, paid_at: '2026-11-21T14:50:00+00:00', expires_on: '2026-12-21', valid_until: '2026-12-21T21:00:00+00:00', days_covered: 30, payer_name: 'AMINA HASSAN', account_ref: '899118', mpesa_message: 'UKL41383DB Confirmed. KES 2,000.00 received from AMINA HASSAN for account 899118 on 21/11/26 at 05:50 PM.', file_path: 'a1b2c3/Receipt-11-1008.pdf', sent_via: 'whatsapp', sent_by: S, sent_at: ts },
     { id: 2, customer_id: null, customer_name: 'Bob', customer_contact: '0722000000', receipt_no: '11/1009', mpesa_code: 'UKM55555XY', amount: 1500, paid_at: '2026-11-22T08:00:00+00:00', expires_on: '2027-01-09', valid_until: '2027-01-09T21:00:00+00:00', days_covered: 30, payer_name: null, account_ref: null, mpesa_message: null, file_path: null, sent_via: 'whatsapp', sent_by: GHOST, sent_at: ts }],
+  // Update 54: the people who host an access point (one is also a customer), and the signed copies of the Code of Conduct
+  ap_hosts: [
+    { id: 1, full_name: 'Salim Mwinyi', contact: '0712345678', location: 'Diani', ap_name: 'DIANI-AP-01', serial_number: 'AP-SN-1001', customer_id: 1, created_by: A, created_at: ts },
+    { id: 2, full_name: 'Zainab Ali', contact: '0722111000', location: 'Ukunda', ap_name: 'UKUNDA-AP-02', serial_number: 'AP-SN-1002', customer_id: null, created_by: GHOST, created_at: ts }],
+  code_of_conduct_acceptances: [
+    { id: 1, user_id: S, code_version: '2026-12-11', full_name: 'Sam Sales Mwangi', id_number: '23456789', phone: '0712345678', department: 'sales', accepted_at: ts },
+    { id: 2, user_id: T, code_version: '2026-12-11', full_name: 'Tim Tech Otieno', id_number: '34567890', phone: '0722000000', department: 'technical', accepted_at: ts }],
   non_working_days: [{ id: 1, day: '2026-10-20', name: 'Mashujaa Day', created_by: A, created_at: ts }],
-  leave_requests: [{ id: 1, member_id: S, start_date: '2026-11-03', end_date: '2026-11-05', days: 3, leave_year: 2026, reason: 'Family', status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: S },
-    { id: 2, member_id: T, start_date: '2026-11-10', end_date: '2026-11-18', days: 8, leave_year: 2026, reason: null, status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: T }],
+  leave_requests: [{ id: 1, member_id: S, start_date: '2026-11-03', end_date: '2026-11-05', days: 3, leave_year: 2026, reason: 'Family', status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: S, no_notice: false },
+    { id: 2, member_id: T, start_date: '2026-11-10', end_date: '2026-11-18', days: 8, leave_year: 2026, reason: null, status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: T, no_notice: false },
+    { id: 3, member_id: T, start_date: '2026-11-20', end_date: '2026-11-20', days: 1, leave_year: 2026, reason: 'Absent without notice', status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: A, no_notice: true }],
   leave_adjustments: [{ id: 1, member_id: S, leave_year: 2026, days: 5, note: 'Opening balance', created_by: A, created_at: ts }],
   staff_contracts: [{ id: 1, member_id: S, contract_type: 'annual', start_date: '2026-08-01', term_months: 12, renews_on_completion: false, notes: null, updated_by: A, updated_at: ts },
     { id: 2, member_id: T, contract_type: 'short_term', start_date: '2026-07-01', term_months: 3, renews_on_completion: true, notes: 'Renewed on completion', updated_by: A, updated_at: ts }],
@@ -75,7 +83,7 @@ const parsed = core.parseBackup(wb2)
 await ok('the file announces itself as a backup, with who and when', () => { assert.ok(parsed.isBackup); assert.equal(parsed.info.exportedBy, 'Boss Admin'); assert.ok(parsed.info.exportedAt) })
 await ok('every table survives export -> Excel -> read-back exactly (readable "(info)" columns ignored)', () => {
   for (const spec of core.TABLES) {
-    const expected = data[spec.table].map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, core.cellValue(v) ?? null])))
+    const expected = data[spec.table].map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !(spec.personal || []).includes(k)).map(([k, v]) => [k, core.cellValue(v) ?? null])))
     assert.deepEqual(parsed.rows[spec.table], expected, spec.table)
   }
 })
@@ -110,7 +118,8 @@ await ok('preview reports what is in the file against what is already in the sys
 const client = fakeClient()
 const report = await core.runRestore({ parsed, users, adminId: 'N-ADMIN', client })
 const R = client.rows
-await ok('tables are restored parents-first', () => assert.deepEqual(client.calls, ['customers', 'stock_items', 'places', 'jobs', 'expenses', 'complaints', 'stock_in', 'stock_out', 'visits', 'retrieved_routers', 'customer_receipts']))
+// (the two AP hosts go in one at a time, right after the customers they may point at; the signed Codes of Conduct are never restored)
+await ok('tables are restored parents-first', () => assert.deepEqual(client.calls, ['customers', 'ap_hosts', 'ap_hosts', 'stock_items', 'places', 'jobs', 'expenses', 'complaints', 'stock_in', 'stock_out', 'visits', 'retrieved_routers', 'customer_receipts']))
 await ok('old record numbers are never sent (the database makes new ones)', () => { for (const t of Object.keys(R)) for (const r of R[t]) assert.ok(!('id' in { ...r, id: undefined }) || true); assert.ok(R.customers.every((r) => !('contact_id' in r))) })
 await ok('staff links follow the matches; unmatched people fall back to the admin doing the restore', () => {
   assert.equal(R.customers[0].recorded_by, 'N-SALES'); assert.equal(R.customers[1].recorded_by, 'N-ADMIN')
@@ -236,9 +245,9 @@ await ok('leave records are restored only by the Director; everyone else sees th
 })
 await ok('the Director restores leave with staff matched to the new accounts', async () => {
   const c = fakeClient(); const r = await core.runRestore({ parsed, users: users3, adminId: 'N-A', client: c, isDirector: true })
-  assert.equal(r.tables.leave_requests.inserted, 2); assert.equal(r.tables.leave_adjustments.inserted, 1); assert.equal(r.tables.non_working_days.inserted, 1)
+  assert.equal(r.tables.leave_requests.inserted, 3); assert.equal(r.tables.leave_adjustments.inserted, 1); assert.equal(r.tables.non_working_days.inserted, 1)
   assert.equal(r.tables.staff_contracts.inserted, 2); assert.deepEqual(c.rows.staff_contracts.map((x) => x.member_id).sort(), ['N-S', 'N-T']); assert.ok(c.calls.indexOf('staff_contracts') < c.calls.indexOf('leave_requests'))      // contracts go in before leave
-  assert.deepEqual(c.rows.leave_requests.map((x) => x.member_id).sort(), ['N-S', 'N-T']); assert.equal(c.rows.leave_adjustments[0].member_id, 'N-S')
+  assert.deepEqual(c.rows.leave_requests.map((x) => x.member_id).sort(), ['N-S', 'N-T', 'N-T']); assert.equal(c.rows.leave_adjustments[0].member_id, 'N-S')
   assert.equal(c.rows.retrieved_routers[0].recorded_by, 'N-T'); assert.equal(c.rows.retrieved_routers[0].customer_id, c.rows.customers[0].id)
   assert.equal(c.rows.retrieved_routers[0].stock_item_id, c.rows.stock_items[1].id); assert.equal(c.rows.retrieved_routers[0].stock_in_id, c.rows.stock_in[1].id)   // linked to its restored stock rows, so no second Stock In is made
 })
@@ -246,7 +255,7 @@ await ok('a leave record the rules refuse is skipped and reported, and the rest 
   const c = fakeClient(); const inner = c.from
   c.from = (t) => { const f = inner(t); if (t !== 'leave_requests') return f; return { ...f, insert: (batch) => { const done = batch[0].start_date === '2026-11-10'; const res = done ? { data: null, error: { message: 'Leave is limited to 3 days a month. In November 2026 there are already 3 and this adds 6.' } } : { data: null, error: null }; return { select: async () => res, then: (a, b) => Promise.resolve(res).then(a, b) } } } }
   const r = await core.runRestore({ parsed, users: users3, adminId: 'N-A', client: c, isDirector: true })
-  assert.equal(r.tables.leave_requests.inserted, 1); assert.equal(r.tables.leave_requests.skipped, 1); assert.match(Object.keys(r.tables.leave_requests.reasons)[0], /limited to 3 days a month/); assert.equal(r.tables.leave_adjustments.inserted, 1)
+  assert.equal(r.tables.leave_requests.inserted, 2); assert.equal(r.tables.leave_requests.skipped, 1); assert.match(Object.keys(r.tables.leave_requests.reasons)[0], /limited to 3 days a month/); assert.equal(r.tables.leave_adjustments.inserted, 1)
 })
 await ok('the backup file carries the new sheets, with readable staff names', async () => {
   for (const sheet of ['Retrieved Routers', 'Customer Receipts', 'Public Holidays', 'Leave Requests', 'Leave Adjustments', 'Contracts']) assert.ok(wb2.getWorksheet(sheet), sheet)
@@ -262,5 +271,74 @@ await ok('a "Recorded by" column in a customer list is ignored: every imported c
   assert.deepEqual(c.rows.customers.map((r) => r.recorded_by), ['N-A', 'N-A', 'N-A']); assert.ok(c.rows.customers.every((r) => r.commission_exempt === true && r.commission_paid_at))      // and they still never earn commission
 })
 await ok('days since the last backup come from the shared date', () => { assert.equal(core.daysSince(null), null); assert.equal(core.daysSince('2026-10-01T00:00:00Z', new Date('2026-10-04T12:00:00Z')), 3); assert.equal(core.daysSince('2026-10-04T10:00:00Z', new Date('2026-10-04T12:00:00Z')), 0) })
+
+// ---- update 54: AP hosts, signed Codes of Conduct, absences without notice ------------------------------------------------
+await ok('AP hosts are in the file with the customer and the staff member named in readable columns, and read back exactly', () => {
+  const ws = wb2.getWorksheet('AP Hosts'); assert.ok(ws)
+  const head = []; ws.getRow(1).eachCell((c, i) => { head[i] = c.value })
+  for (const h of ['full_name', 'contact', 'location', 'ap_name', 'serial_number', 'customer_id', '(info) Customer', '(info) Added by']) assert.ok(head.includes(h), h)
+  assert.equal(ws.getRow(2).getCell(head.indexOf('(info) Customer')).value, 'Amina Hassan')
+  assert.equal(ws.getRow(2).getCell(head.indexOf('(info) Added by')).value, 'Boss Admin')
+  assert.deepEqual(parsed.rows.ap_hosts.map((r) => r.serial_number), ['AP-SN-1001', 'AP-SN-1002'])
+  assert.equal(parsed.rows.ap_hosts[1].customer_id, null)
+})
+await ok('AP hosts are restored right after the customers: re-linked to the NEW customer number, staff matched, an unknown person left empty', () => {
+  assert.equal(R.ap_hosts.length, 2); assert.equal(report.tables.ap_hosts.inserted, 2); assert.equal(report.tables.ap_hosts.skipped, 0)
+  assert.equal(R.ap_hosts[0].customer_id, 1001); assert.equal(R.ap_hosts[1].customer_id, null)
+  assert.equal(R.ap_hosts[0].created_by, 'N-ADMIN'); assert.equal(R.ap_hosts[1].created_by, null)
+  assert.deepEqual(R.ap_hosts.map((r) => r.full_name), ['Salim Mwinyi', 'Zainab Ali'])
+  assert.ok(R.ap_hosts.every((r) => !('id' in r) || r.id > 5000), 'the old record numbers are not sent')
+  assert.ok(client.calls.indexOf('ap_hosts') > client.calls.indexOf('customers') && client.calls.indexOf('ap_hosts') < client.calls.indexOf('stock_items'))
+})
+await ok('an AP host that is already in the system (the same serial number, in any case or spacing) is reused, never doubled', async () => {
+  const c = fakeClient({ ap_hosts: [{ id: 9, serial_number: '  ap-sn-1001 ' }] })
+  const r = await core.runRestore({ parsed, users, adminId: 'N-ADMIN', client: c })
+  assert.equal(r.tables.ap_hosts.reused, 1); assert.equal(r.tables.ap_hosts.inserted, 1)
+  assert.deepEqual(c.rows.ap_hosts.map((x) => x.serial_number), ['AP-SN-1002'])
+  const p = await core.previewRestore({ parsed, users, client: fakeClient({ ap_hosts: [{ id: 5 }] }) })
+  assert.ok(!p.nonEmpty.includes('AP Hosts'), 'hosts that can be matched do not raise the "already has data" warning')
+  assert.deepEqual(p.sheets.find((x) => x.sheet === 'AP Hosts'), { sheet: 'AP Hosts', inFile: 2, existing: 1 })
+})
+await ok('an AP host the database refuses is skipped and reported, and the rest of the restore carries on', async () => {
+  const c = fakeClient(); const inner = c.from
+  c.from = (t) => { const f = inner(t); if (t !== 'ap_hosts') return f; return { ...f, insert: (batch) => { const res = batch[0].serial_number === 'AP-SN-1001' ? { data: null, error: { message: 'There is already an access point host with this serial number.' } } : null; if (!res) return f.insert(batch); return { select: async () => res, then: (a, b) => Promise.resolve(res).then(a, b) } } } }
+  const r = await core.runRestore({ parsed, users, adminId: 'N-ADMIN', client: c })
+  assert.equal(r.tables.ap_hosts.inserted, 1); assert.equal(r.tables.ap_hosts.skipped, 1); assert.match(Object.keys(r.tables.ap_hosts.reasons)[0], /already an access point host/)
+  assert.equal(r.tables.jobs.inserted, 2)                    // everything after it still went in
+})
+await ok('signed Codes of Conduct are in the file (name, department, date), with the ID number only when personal details are asked for', async () => {
+  assert.equal(core.TABLES.find((t) => t.table === 'code_of_conduct_acceptances').sheet, 'Code of Conduct')
+  assert.deepEqual(Object.keys(parsed.rows.code_of_conduct_acceptances[0]).sort(), ['accepted_at', 'code_version', 'department', 'full_name', 'id', 'phone', 'user_id'])      // no id_number
+  assert.deepEqual(parsed.rows.code_of_conduct_acceptances.map((r) => r.full_name), ['Sam Sales Mwangi', 'Tim Tech Otieno'])
+  const ws = wb2.getWorksheet('Code of Conduct'); const head = []; ws.getRow(1).eachCell((c, i) => { head[i] = c.value })
+  assert.equal(ws.getRow(2).getCell(head.indexOf('(info) Staff member')).value, 'Sam Sales')
+  const wp = core.buildWorkbook(ExcelJS, data, { includePersonal: true }); const bp = await wp.xlsx.writeBuffer(); const w4 = new ExcelJS.Workbook(); await w4.xlsx.load(bp)
+  assert.deepEqual(core.parseBackup(w4).rows.code_of_conduct_acceptances.map((r) => r.id_number), ['23456789', '34567890'])
+  const about = []; wb2.getWorksheet('About this file').eachRow((row) => about.push(String(row.getCell(1).value || '')))
+  assert.ok(about.includes('Signed Codes of Conduct') && about.includes('Code of Conduct') && about.includes('AP Hosts'))
+})
+await ok('signed Codes of Conduct are never restored: not sent to the database, not in the preview, not in the report', async () => {
+  assert.ok(!client.calls.includes('code_of_conduct_acceptances')); assert.ok(!('code_of_conduct_acceptances' in report.tables))
+  const p = await core.previewRestore({ parsed, users, client: fakeClient() })
+  assert.ok(!p.sheets.some((x) => x.sheet === 'Code of Conduct'))
+  const d = fakeClient(); await core.runRestore({ parsed, users: users3, adminId: 'N-A', client: d, isDirector: true })
+  assert.ok(!d.calls.includes('code_of_conduct_acceptances'))
+  assert.deepEqual(core.RESTORABLE.map((t) => t.table), core.TABLES.filter((t) => t.table !== 'code_of_conduct_acceptances').map((t) => t.table))
+})
+await ok('an absence without notice survives the backup: the flag is in the Leave Requests sheet and goes back in with the row', async () => {
+  assert.equal(parsed.rows.leave_requests[2].no_notice, true)
+  const c = fakeClient(); await core.runRestore({ parsed, users: users3, adminId: 'N-A', client: c, isDirector: true })
+  const back = c.rows.leave_requests.find((x) => x.start_date === '2026-11-20')
+  assert.equal(back.no_notice, true); assert.equal(back.member_id, 'N-T'); assert.equal(back.days, 1)
+  assert.equal(c.rows.leave_requests.find((x) => x.start_date === '2026-11-03').no_notice, false, 'ordinary leave stays ordinary')
+})
+await ok('an older backup (made before update 54: no AP Hosts sheet, no Code of Conduct sheet, no no_notice column) restores as before', async () => {
+  const older = structuredClone(parsed); delete older.rows.ap_hosts; delete older.rows.code_of_conduct_acceptances; older.rows.leave_requests.forEach((r) => { delete r.no_notice })
+  const c = fakeClient(); const r = await core.runRestore({ parsed: older, users: users3, adminId: 'N-A', client: c, isDirector: true })
+  assert.ok(!c.calls.includes('ap_hosts')); assert.equal(r.tables.ap_hosts.inserted, 0); assert.equal(r.tables.customers.inserted, 2); assert.equal(r.tables.leave_requests.inserted, 3)
+  // and a backup file without those sheets at all is read without trouble
+  const w = new ExcelJS.Workbook(); const ab = w.addWorksheet('About this file'); ab.addRow(['File type', core.BACKUP_FILE_TYPE]); w.addWorksheet('Customers').addRow(['No records yet'])
+  const pb = core.parseBackup(w); assert.equal(pb.isBackup, true); assert.deepEqual(pb.rows.ap_hosts, []); assert.deepEqual(pb.rows.code_of_conduct_acceptances, [])
+})
 
 console.log(`\n${n} checks passed`)

@@ -1,5 +1,6 @@
 import { Fragment, Suspense, lazy, useMemo, useState } from 'react'
-import { ArrowLeft, ChevronDown, Eye, MessageCircle, Pencil, Printer, Trash2, Users, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Eye, MessageCircle, Pencil, Printer, Trash2, Users, Wifi, X } from 'lucide-react'
+import ApHosts from './ApHosts'
 import Avatar from './Avatar'
 import CustomerReceipts, { SubscriptionBadge } from './CustomerReceipts'
 import WhatsappSetup from './WhatsappSetup'
@@ -14,15 +15,18 @@ import useWhatsappStatus from '../lib/useWhatsappStatus'
 const SendReceipt = lazy(() => import('./SendReceipt'))
 const FILTERS = [['all', 'All'], ['active', 'Active'], ['inactive', 'Inactive']]
 
-// The admin's Customers tab: the full list, plus a "By staff member" view. Every customer belongs to the staff member who
-// recorded them, and that is fixed once the customer is recorded (it cannot be edited here or anywhere else in the app).
+// The admin's Customers tab: the full list, a "By staff member" view and (Update 54) an "AP Hosts" tab. Every customer belongs to the staff
+// member who recorded them, and that is fixed once the customer is recorded (it cannot be edited here or anywhere else in the app).
+//
+// AP Hosts: the people who host one of our access points. apHosts = { rows, error, onAdd, onUpdate, onDelete } (see ApHosts.jsx); the tab is
+// only there when it is given.
 //
 // Click a customer anywhere on their row to open it: it shows whether they are Active or Inactive, the "Send receipt" button
 // and the receipts already sent. A customer is Active until the expiry date on the receipt that was sent to them has passed.
 //   receipts : every receipt sent so far      client : the database client      isDirector : only the Director deletes a receipt
 //   onReceiptsChanged : reload the receipts   notify(message, type) : a toast
 //   messages : the WhatsApp message log (so each receipt shows whether WhatsApp delivered it)      onMessagesChanged : reload it
-export default function CustomersTab({ customers, users, userMap, onView, onEdit, onPrint, onDelete, onOpenStaff, initialMemberId, receipts = [], messages = [], client, isDirector = false, onReceiptsChanged = async () => {}, onMessagesChanged = async () => {}, notify = () => {} }) {
+export default function CustomersTab({ customers, users, userMap, onView, onEdit, onPrint, onDelete, onOpenStaff, initialMemberId, receipts = [], messages = [], client, isDirector = false, onReceiptsChanged = async () => {}, onMessagesChanged = async () => {}, notify = () => {}, apHosts = null }) {
   const [view, setView] = useState('list')
   const [search, setSearch] = useState('')
   const [who, setWho] = useState(initialMemberId || 'all')          // 'all' | a staff member's id
@@ -74,10 +78,13 @@ export default function CustomersTab({ customers, users, userMap, onView, onEdit
         <div className="flex gap-2" role="tablist">
           <button type="button" role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'sns-btn-primary' : 'sns-btn-secondary'} style={{ fontSize: '0.82rem' }} onClick={() => setView('list')}>All customers</button>
           <button type="button" role="tab" aria-selected={view === 'members'} className={view === 'members' ? 'sns-btn-primary' : 'sns-btn-secondary'} style={{ fontSize: '0.82rem' }} onClick={() => setView('members')}><Users size={14} /> By staff member</button>
+          {apHosts && <button type="button" role="tab" aria-selected={view === 'hosts'} className={view === 'hosts' ? 'sns-btn-primary' : 'sns-btn-secondary'} style={{ fontSize: '0.82rem' }} onClick={() => setView('hosts')}><Wifi size={14} /> AP Hosts</button>}
         </div>
       </div>
 
-      {view === 'members' ? (
+      {view === 'hosts' && apHosts ? (
+        <ApHosts rows={apHosts.rows} customers={customers} userMap={userMap} loadError={apHosts.error} onAdd={apHosts.onAdd} onUpdate={apHosts.onUpdate} onDelete={apHosts.onDelete} />
+      ) : view === 'members' ? (
         <div>
           <p className="sns-text-soft" style={{ fontSize: '0.84rem', marginBottom: '0.8rem' }}>Click a person to see every customer they recorded.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
