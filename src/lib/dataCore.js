@@ -44,6 +44,11 @@ export const TABLES = [
   { table: 'leave_adjustments', sheet: 'Leave Adjustments', directorOnly: true, profile: { member_id: true, created_by: false } },
   // Signed copies of the Code of Conduct (Update 54): in the file for safekeeping, never put back by a restore. Each one was signed by the person it belongs to, and the system only accepts a signature from that person, so it cannot be made again from a file; after a restore, staff sign again.
   { table: 'code_of_conduct_acceptances', sheet: 'Code of Conduct', exportOnly: true, personal: ['id_number'] },
+  // Recorded "Disagree" answers on the Code of Conduct (Update 55): for safekeeping, never put back (each one was recorded by the person it belongs to).
+  { table: 'code_of_conduct_disagreements', sheet: 'Code Disagreements', exportOnly: true },
+  // Warning letters (Update 55): for safekeeping, never put back (a letter can only be issued by the Director, on the day, and cannot be made again from a file).
+  // Only the Director can read them, so this sheet is empty in a file made by any other admin. The words of each letter are in one column as plain text.
+  { table: 'warning_letters', sheet: 'Warning Letters', exportOnly: true },
 ]
 export const RESTORABLE = TABLES.filter((t) => !t.exportOnly)
 
@@ -92,6 +97,8 @@ const INFO = {
   staff_contracts: (r, c) => ({ '(info) Staff member': c.name(r.member_id) }),
   ap_hosts: (r, c) => ({ '(info) Customer': c.customer(r.customer_id), '(info) Added by': c.name(r.created_by) }),
   code_of_conduct_acceptances: (r, c) => ({ '(info) Staff member': c.name(r.user_id) }),
+  code_of_conduct_disagreements: (r, c) => ({ '(info) Staff member': c.name(r.user_id) }),
+  warning_letters: (r, c) => ({ '(info) Staff member': c.name(r.member_id) || r.member_name || '', '(info) Issued by': c.name(r.issued_by) }),
 }
 
 function addSheet(wb, sheetName, rows, infoFn, ctx) {
@@ -134,6 +141,8 @@ export function buildWorkbook(ExcelJS, data, { includePersonal = false, exported
   about.addRow(['Customer receipt PDFs', 'Not included (each one is made again from its details whenever it is opened)'])
   about.addRow(['Profile pictures and bank details', 'Not included (staff add them again if the system is ever rebuilt)'])
   about.addRow(['Signed Codes of Conduct', 'Included for safekeeping; a restore does not put them back (each one is signed by its own person)'])
+  about.addRow(['Recorded Code of Conduct disagreements', 'Included for safekeeping; a restore does not put them back'])
+  about.addRow(['Warning letters', 'Included for safekeeping when the Director makes the file (no other admin can read them); a restore does not put them back'])
   about.addRow([])
   about.addRow(['Sheet', 'Records']); about.getRow(about.rowCount).font = { bold: true }
   const profiles = (data.profiles || []).map((p) => (includePersonal ? p : Object.fromEntries(Object.entries(p).filter(([k]) => !PERSONAL_COLUMNS.includes(k)))))

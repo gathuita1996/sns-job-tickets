@@ -19,10 +19,12 @@ import CustomerFormModal from './CustomerForm'
 import EmployeeNumberBar from './EmployeeNumberBar'
 import { DatabaseBackup } from 'lucide-react'
 import { daysSince } from '../lib/dataCore'
+import { unpaidTransport } from '../lib/reportsCore'
 import { absentNowIds, awayNowIds } from '../lib/leave'
 import LeaveAdmin from './LeaveAdmin'
 import ExpenseSummary from './ExpenseSummary'
 import StaffDetail from './StaffDetail'
+import { WarningLetterBanner } from './WarningLetters'
 import CustomersTab from './CustomersTab'
 import CustomerViewModal from './CustomerViewModal'
 import { groupReceipts, subscriptionOf } from '../lib/subscription'
@@ -42,6 +44,8 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
   const receiptsApi = (extras && extras.receipts) || {}
   const receipts = receiptsApi.rows || []
   const pendingLeave = leaveRequests.filter((r) => r.status === 'pending').length
+  // Update 55: the Transport tab shows a red count, like Expenses, while any transport is still unpaid
+  const unpaidTrips = useMemo(() => unpaidTransport(jobs, users), [jobs, users])
   const waitingExpenses = (expenses || []).filter((e) => e.status === 'Requested').length
   const awayIds = useMemo(() => awayNowIds(leaveRequests), [leaveRequests])
   const absentIds = useMemo(() => absentNowIds(leaveRequests), [leaveRequests])
@@ -221,7 +225,7 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
     return (
       <div className="sns-shell">
         {headerNode}
-        <main className="max-w-6xl mx-auto px-4 sm:px-6" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
+        <main className="sns-wrap" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
           <StaffDetail member={viewingStaff} bank={extras && extras.bankDetails && extras.bankDetails[viewingStaff.id]} bankKnown={bankKnown} jobs={jobs} customers={customers} expenses={expenses} visits={visits}
             routers={extras && extras.routers && extras.routers.rows} leaveRequests={leaveRequests} leaveAdjustments={(extras && extras.leave && extras.leave.adjustments) || []}
             leaveRow={((extras && extras.leave && extras.leave.overview) || []).find((o) => o.member_id === viewingStaff.id)} policy={(extras && extras.leave && extras.leave.policy) || {}}
@@ -229,7 +233,7 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
             onPromote={onPromote} onToggleTeamLead={onToggleTeamLead} onSetDirector={onSetDirector} onUpdateDepartment={onUpdateDepartment}
             contract={extras && extras.contracts && extras.contracts.byMember[viewingStaff.id]} contractHistory={((extras && extras.contracts && extras.contracts.history) || []).filter((h) => h.memberId === viewingStaff.id)}
             canEditContract={Boolean(currentUser.isDirector)} onSaveContract={extras && extras.contracts && extras.contracts.onSave} policyDays={(extras && extras.leave && extras.leave.policy && extras.leave.policy.annual_days) || 21}
-            conduct={(extras && extras.conduct) || null}
+            conduct={(extras && extras.conduct) || null} letters={(extras && extras.letters) || null} currentUserId={currentUser.id}
             onOpenCustomers={(id) => { setCustomersFocus(id); setViewingStaffId(null); setTab('customers') }} />
         </main>
         {editMemberModal}
@@ -240,7 +244,9 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
   return (
     <div className="sns-shell">
       {headerNode}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
+      <main className="sns-wrap" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
+
+        <WarningLetterBanner letters={extras && extras.myLetters} onOpened={extras && extras.onOpenLetter} />
 
         {stats.overdue > 0 && (
           <button
@@ -265,7 +271,10 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
           <button className={`sns-tab ${tab === 'jobs' ? 'active' : ''}`} onClick={() => { setTab('jobs'); setJobsView('jobs') }}>All Jobs</button>
           <button className={`sns-tab ${tab === 'team' ? 'active' : ''}`} onClick={() => { setTab('team'); setStaffView('list') }}>Staff{pendingLeave > 0 && <span className="sns-badge sns-badge-overdue" style={{ marginLeft: '0.4rem' }}>{pendingLeave}</span>}</button>
           <button className={`sns-tab ${tab === 'commissions' ? 'active' : ''}`} onClick={() => { setTab('commissions'); setShowCommissionReport(false) }}>Commissions</button>
-          <button className={`sns-tab ${tab === 'transport' ? 'active' : ''}`} onClick={() => setTab('transport')}>Transport</button>
+          <button className={`sns-tab ${tab === 'transport' ? 'active' : ''}`} onClick={() => setTab('transport')}>
+            Transport{unpaidTrips.count > 0 && <span className="sns-badge sns-badge-overdue" style={{ marginLeft: '0.4rem' }} data-unpaid-transport="true"
+              title={`${unpaidTrips.count} unpaid ${unpaidTrips.count === 1 ? 'trip' : 'trips'}: ${formatKSh(unpaidTrips.amount)} owed to ${unpaidTrips.people} ${unpaidTrips.people === 1 ? 'person' : 'people'}`}>{unpaidTrips.count}</span>}
+          </button>
           <button className={`sns-tab ${tab === 'expenses' ? 'active' : ''}`} onClick={() => setTab('expenses')}>
             Expense/Purchases{(expenses || []).filter((e) => e.status === 'Requested').length > 0 && <span className="sns-badge sns-badge-overdue" style={{ marginLeft: '0.4rem' }}>{(expenses || []).filter((e) => e.status === 'Requested').length}</span>}
           </button>
@@ -399,7 +408,7 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
                   onSavePolicy={extras.leave.onSavePolicy} onAddHoliday={extras.leave.onAddHoliday} onRemoveHoliday={extras.leave.onRemoveHoliday} onAddKenyanHolidays={extras.leave.onAddKenyanHolidays} />
               </div>
             ) : (
-              <TeamList users={users} jobs={jobs} onViewMember={(m) => setViewingStaffId(m.id)} awayIds={awayIds} absentIds={absentIds} contracts={extras && extras.contracts && extras.contracts.byMember} bankDetails={extras && extras.bankDetails} bankKnown={bankKnown} conduct={extras && extras.conduct} />
+              <TeamList users={users} jobs={jobs} onViewMember={(m) => setViewingStaffId(m.id)} awayIds={awayIds} absentIds={absentIds} contracts={extras && extras.contracts && extras.contracts.byMember} bankDetails={extras && extras.bankDetails} bankKnown={bankKnown} conduct={extras && extras.conduct} letters={extras && extras.letters} />
             )}
           </div>
         )}

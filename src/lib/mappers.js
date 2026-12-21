@@ -377,6 +377,35 @@ export function conductAcceptanceToDbFields(userId, codeVersion, f) {
   return { user_id: userId, code_version: codeVersion, full_name: String(f.fullName || '').trim(), id_number: String(f.idNumber || '').trim(), phone: String(f.phone || '').trim() }
 }
 
+// A recorded "Disagree" (Update 55). Like a signed copy it is written once and never changed. The reason is optional; the department and the
+// moment are put there by the database.
+export function mapConductDisagreement(row) {
+  return { id: row.id, userId: row.user_id, codeVersion: row.code_version, reason: row.reason || '', department: row.department, disagreedAt: row.disagreed_at }
+}
+export function conductDisagreementToDbFields(userId, codeVersion, reason) {
+  const clean = String(reason == null ? '' : reason).replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '')
+  return { user_id: userId, code_version: codeVersion, reason: clean === '' ? null : clean }
+}
+
+// A warning letter (Update 55). Written once by the Director and never changed; the only things that move afterwards are when the member
+// opened it, whether it was withdrawn, and what happened to the email. The words are in `content`; the reference number, the date, the name
+// and the department are put there by the database.
+export function mapWarningLetter(row) {
+  return {
+    id: row.id, memberId: row.member_id || null, refYear: row.ref_year, refNo: row.ref_no,
+    level: Number(row.level), nature: row.nature, months: Number(row.months), letterDate: row.letter_date, validUntil: row.valid_until || '',
+    memberName: row.member_name || '', memberDepartment: row.member_department || '', memberNumber: row.member_number || '',
+    content: row.content && typeof row.content === 'object' ? row.content : {},
+    issuedBy: row.issued_by || null, issuedAt: row.issued_at, viewedAt: row.viewed_at || null,
+    withdrawnAt: row.withdrawn_at || null, withdrawnBy: row.withdrawn_by || null, withdrawReason: row.withdraw_reason || '',
+    emailedAt: row.emailed_at || null, emailTo: row.email_to || '', emailError: row.email_error || '', emailAttempts: Number(row.email_attempts) || 0,
+  }
+}
+// what the Director's form sends: only the choices and the words (the database writes the rest)
+export function warningLetterToDbFields(memberId, { level, nature, months, content }) {
+  return { member_id: memberId, level, nature, months, content }
+}
+
 export function mapDeviceItem(row) { return { id: row.id, name: row.item_name } }
 
 export function mapContract(row) {

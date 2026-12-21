@@ -35,6 +35,11 @@ export function supabaseApi({ url, anonKey, serviceKey, fetch }) {
       const r = await call(`${url}/rest/v1/rpc/is_admin`, { method: 'POST', headers: { ...asUser(jwt), ...json }, body: '{}' })
       return r.ok && typeof r.data === 'boolean' ? r.data : null
     },
+    // true / false / null (the database could not say): is the signed-in person the Director?
+    async isDirector(jwt) {
+      const r = await call(`${url}/rest/v1/rpc/is_director`, { method: 'POST', headers: { ...asUser(jwt), ...json }, body: '{}' })
+      return r.ok && typeof r.data === 'boolean' ? r.data : null
+    },
     // a read as the signed-in person: the database's rules apply
     userGet: (jwt, path) => call(`${url}/rest/v1/${path}`, { headers: { ...asUser(jwt), Accept: 'application/json' } }),
     // the server's own calls

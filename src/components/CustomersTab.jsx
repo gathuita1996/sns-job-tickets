@@ -75,7 +75,7 @@ export default function CustomersTab({ customers, users, userMap, onView, onEdit
   return (
     <div>
       <div className="no-print flex items-center justify-between" style={{ marginBottom: '1rem', flexWrap: 'wrap', gap: '0.6rem' }}>
-        <div className="flex gap-2" role="tablist">
+        <div className="flex gap-2" role="tablist" style={{ flexWrap: 'wrap' }}>
           <button type="button" role="tab" aria-selected={view === 'list'} className={view === 'list' ? 'sns-btn-primary' : 'sns-btn-secondary'} style={{ fontSize: '0.82rem' }} onClick={() => setView('list')}>All customers</button>
           <button type="button" role="tab" aria-selected={view === 'members'} className={view === 'members' ? 'sns-btn-primary' : 'sns-btn-secondary'} style={{ fontSize: '0.82rem' }} onClick={() => setView('members')}><Users size={14} /> By staff member</button>
           {apHosts && <button type="button" role="tab" aria-selected={view === 'hosts'} className={view === 'hosts' ? 'sns-btn-primary' : 'sns-btn-secondary'} style={{ fontSize: '0.82rem' }} onClick={() => setView('hosts')}><Wifi size={14} /> AP Hosts</button>}

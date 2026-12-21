@@ -117,13 +117,18 @@ async function readAll(db, path, sleep) {
 }
 
 // Sends one email through Resend. The Idempotency-Key makes a second try of the same email harmless: Resend sends it once.
-export async function sendEmail({ key, from, to, subject, text, idempotencyKey, fetch, sleep = sleepFor }) {
+// Optional (Update 55, the warning letter): replyTo = the address replies go to, attachments = [{ filename, content }] with the file as base64.
+// They are added to the message only when given, so the late-payment email is exactly what it was.
+export async function sendEmail({ key, from, to, subject, text, idempotencyKey, fetch, sleep = sleepFor, replyTo, attachments, userAgent = 'sns-job-cards/late-payments' }) {
+  const payload = { from, to, subject, text }
+  if (replyTo) payload.reply_to = replyTo
+  if (attachments && attachments.length) payload.attachments = attachments
   const call = async () => {
     try {
       const res = await fetch(RESEND_URL, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey, 'User-Agent': 'sns-job-cards/late-payments' },
-        body: JSON.stringify({ from, to, subject, text }),
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey, 'User-Agent': userAgent },
+        body: JSON.stringify(payload),
       })
       const raw = await res.text()
       let data = null

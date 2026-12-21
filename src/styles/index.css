@@ -13,6 +13,10 @@
      want a dark background with white text, regardless of theme, since
      --ink itself inverts to a light color in dark mode. */
   --ink-fixed-dark: #16232E;
+  /* Update 55: a member's standing (warning letters): green, yellow, red. Text and background are chosen to be easy to read, not only to be the colour. */
+  --standing-green-bg: #E3F5EA; --standing-green-fg: #0E6234; --standing-green-line: #7FCF9B;
+  --standing-yellow-bg: #FFF2B8; --standing-yellow-fg: #5E4400; --standing-yellow-line: #E0B800;
+  --standing-red-bg: #FBE0DC; --standing-red-fg: #98190C; --standing-red-line: #D9594A;
 }
 
 [data-theme="dark"] {
@@ -23,6 +27,9 @@
   --danger: #E17A63; --danger-pale: #3D211C;
   --overdue: #E0584A; --overdue-pale: #3D1E1A;
   --paper: #10161D; --card: #1A222B; --line: #2B3542; --line-soft: #222A34;
+  --standing-green-bg: #14301F; --standing-green-fg: #86E3A8; --standing-green-line: #2F7A4C;
+  --standing-yellow-bg: #3A3210; --standing-yellow-fg: #F3D766; --standing-yellow-line: #8D7814;
+  --standing-red-bg: #3F1D19; --standing-red-fg: #FFA396; --standing-red-line: #9B3A2F;
 }
 
 /* Smooth, not jarring, when the toggle is used. */
@@ -32,6 +39,9 @@
 body { margin: 0; }
 
 .sns-shell { font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--paper); min-height: 100vh; }
+/* Update 55: every page fills the whole width of the screen, whatever the screen is (it used to stop at 72rem and sit in the middle with
+   empty sides). The side space grows a little with the screen, from 1rem on a phone to 3rem on a very wide one. */
+.sns-wrap { width: 100%; margin-left: auto; margin-right: auto; padding-left: clamp(1rem, 2.4vw, 3rem); padding-right: clamp(1rem, 2.4vw, 3rem); }
 .sns-display { font-family: 'Space Grotesk', system-ui, sans-serif; letter-spacing: -0.01em; }
 .sns-mono { font-family: 'IBM Plex Mono', monospace; }
 .sns-eyebrow { font-family: 'IBM Plex Mono', monospace; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -74,7 +84,7 @@ body { margin: 0; }
 .sns-period-toggle { display: inline-flex; background: var(--signal-pale); border-radius: 8px; padding: 3px; gap: 2px; }
 .sns-period-btn { border: none; background: none; padding: 0.35rem 0.7rem; border-radius: 6px; font-size: 0.74rem; font-weight: 700; color: var(--signal-deep); cursor: pointer; font-family: 'IBM Plex Sans', sans-serif; }
 .sns-period-btn.active { background: var(--signal); color: white; }
-.sns-nav-card { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; padding: 1.2rem; border-radius: 14px; border: 1px solid var(--line); background: var(--card); text-align: left; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; width: 100%; }
+.sns-nav-card { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; padding: 1.2rem; border-radius: 14px; border: 1px solid var(--line); background: var(--card); text-align: left; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; width: 100%; }
 .sns-nav-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px -16px rgba(20,40,60,0.25); border-color: var(--signal); }
 .sns-nav-card .sns-nav-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--signal-pale); color: var(--signal-deep); display: flex; align-items: center; justify-content: center; }
 .sns-alert-banner { display: flex; align-items: center; gap: 0.7rem; background: var(--overdue-pale); color: var(--overdue); border: 1px solid rgba(192,57,43,0.25); border-radius: 12px; padding: 0.85rem 1.1rem; font-size: 0.85rem; font-weight: 600; }
@@ -99,6 +109,8 @@ body { margin: 0; }
 .sns-icon-btn { padding: 0.4rem; border-radius: 7px; border: none; background: transparent; cursor: pointer; color: var(--ink-faint); transition: background 0.15s, color 0.15s; display: inline-flex; }
 .sns-icon-btn:hover { background: var(--line-soft); color: var(--ink); }
 .sns-icon-btn.danger:hover { background: var(--danger-pale); color: var(--danger); }
+/* the close buttons of the letter windows are big enough for a thumb (44px) */
+.sns-letter-viewer .sns-icon-btn, .sns-letter-modal .sns-icon-btn { min-width: 2.75rem; min-height: 2.75rem; align-items: center; justify-content: center; }
 
 /* A panel that opens under a row of a wide table (the customer's receipts) must stay in view when the table is scrolled
    sideways on a phone: it is as wide as the visible part of the table and sticks to its left edge. Where the browser does
@@ -208,6 +220,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
     --danger: #B3432F; --danger-pale: #FBEAE6;
     --overdue: #C0392B; --overdue-pale: #FBE4E1;
     --paper: #F7F9FC; --card: #FFFFFF; --line: #E1E7F0; --line-soft: #EEF2F8;
+    --standing-green-bg: #E3F5EA; --standing-green-fg: #0E6234; --standing-green-line: #7FCF9B;
+    --standing-yellow-bg: #FFF2B8; --standing-yellow-fg: #5E4400; --standing-yellow-line: #E0B800;
+    --standing-red-bg: #FBE0DC; --standing-red-fg: #98190C; --standing-red-line: #D9594A;
   }
   .sns-theme-menu { display: none !important; }
 }
@@ -226,6 +241,22 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .sns-conduct-banner-text p { overflow-wrap: anywhere; }
 .sns-conduct-banner-title { font-weight: 700; font-size: 0.92rem; margin-bottom: 0.15rem; }
 .sns-conduct-banner-btn { flex-shrink: 0; white-space: nowrap; }
+/* Update 55: the notice at the top of the Transport tab while any transport is unpaid */
+.sns-transport-notice { display: flex; align-items: flex-start; gap: 0.85rem; background: var(--stamp-pale); color: var(--ink); border: 1px solid var(--stamp); border-radius: 12px; padding: 0.85rem 1.1rem; margin-bottom: 1.1rem; font-size: 0.85rem; }
+.sns-transport-notice-icon { flex-shrink: 0; color: var(--stamp-deep); margin-top: 0.1rem; }
+.sns-transport-notice-text { flex: 1; min-width: 0; }
+.sns-transport-notice-text p { overflow-wrap: anywhere; }
+.sns-transport-notice-title { font-weight: 700; font-size: 0.92rem; margin-bottom: 0.15rem; }
+.sns-transport-notice-btn { flex-shrink: 0; white-space: nowrap; }
+.sns-transport-days { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem; }
+.sns-transport-day { font: inherit; font-size: 0.76rem; font-weight: 600; color: var(--ink); background: var(--card, #fff); border: 1px solid var(--stamp); border-radius: 999px; padding: 0.2rem 0.65rem; cursor: pointer; }
+.sns-transport-day:hover { background: var(--stamp-pale); }
+.sns-transport-day[aria-pressed="true"] { background: var(--stamp); color: #1B2430; }
+@media (max-width: 640px) {
+  .sns-transport-notice { flex-wrap: wrap; }
+  .sns-transport-notice-text { flex-basis: calc(100% - 2.2rem); }
+  .sns-transport-notice-btn { width: 100%; }
+}
 @media (max-width: 40rem) {
   .sns-conduct-banner { flex-wrap: wrap; }
   .sns-conduct-banner-text { flex-basis: calc(100% - 2.2rem); }
@@ -311,6 +342,11 @@ body.sns-coc-open .sns-toast { top: auto !important; bottom: 1.2rem; }
 .sns-coc-choice input { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 1.4rem; height: 1.4rem; margin: 0; opacity: 0; cursor: pointer; }
 .sns-coc-choice input:focus-visible + .sns-coc-box { outline: 2px solid #2E74B5; outline-offset: 2px; }
 .sns-coc-note { margin: 0.6rem 0 0; padding: 0.7rem 0.85rem; background: #FDF1E4; border-left: 4px solid #E88500; border-radius: 4px; font-size: 0.95rem; }
+.sns-coc-choice.is-locked { cursor: default; opacity: 0.55; }
+.sns-coc-choice.is-locked input { cursor: default; }
+textarea.sns-coc-input { resize: vertical; min-height: 4.2rem; line-height: 1.4; }
+.sns-coc-count { margin: 0.25rem 0 0; font-size: 0.85rem; text-align: right; color: #4A5668; }
+.sns-coc-count.over { color: #B3432F; font-weight: 700; }
 .sns-coc-hint { margin: 0.4rem 0 0.2rem; font-size: 0.95rem; }
 .sns-coc-form { margin-top: 0.5rem; }
 .sns-coc-field { margin: 0.7rem 0 0; }
@@ -349,3 +385,95 @@ body.sns-coc-open .sns-toast { top: auto !important; bottom: 1.2rem; }
   .sns-coc-paper li, .sns-coc-signed > div { break-inside: avoid; page-break-inside: avoid; }
   .sns-coc-footer { break-inside: avoid; }
 }
+
+/* ---- update 55: warning letters ----------------------------------------------------------------------------------- */
+/* A member's standing: a round dot and the words, in green (nothing in force), yellow (1st and 2nd warning letter) or red (3rd: dismissal). */
+.sns-standing { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.2rem 0.65rem 0.2rem 0.55rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700; border: 1px solid transparent; white-space: nowrap; line-height: 1.3; }
+.sns-standing::before { content: ''; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.sns-standing-green { background: var(--standing-green-bg); color: var(--standing-green-fg); border-color: var(--standing-green-line); }
+.sns-standing-yellow { background: var(--standing-yellow-bg); color: var(--standing-yellow-fg); border-color: var(--standing-yellow-line); }
+.sns-standing-red { background: var(--standing-red-bg); color: var(--standing-red-fg); border-color: var(--standing-red-line); }
+/* the "In force until …" badge on a letter: the app's usual amber badge is only 3.4:1 in light mode, so this one takes the status colours (8:1 and better, light and dark) */
+.sns-badge-inforce { background: var(--standing-yellow-bg); color: var(--standing-yellow-fg); border: 1px solid var(--standing-yellow-line); }
+
+/* the notice a member sees until they have opened a warning letter */
+.sns-letter-banner { display: flex; align-items: center; gap: 0.85rem; background: var(--overdue-pale); color: var(--ink); border: 1px solid var(--overdue); border-radius: 12px; padding: 0.85rem 1.1rem; margin-bottom: 1.25rem; font-size: 0.85rem; }
+.sns-letter-banner-icon { flex-shrink: 0; color: var(--overdue); }
+.sns-letter-banner-text { flex: 1; min-width: 0; }
+.sns-letter-banner-text p { overflow-wrap: anywhere; }
+.sns-letter-banner-title { font-weight: 700; font-size: 0.92rem; margin-bottom: 0.15rem; }
+.sns-letter-banner-btn { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 640px) { .sns-letter-banner { flex-wrap: wrap; } .sns-letter-banner-btn { width: 100%; } }
+
+/* letters in a list */
+.sns-letter-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.7rem; }
+.sns-letter-row { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 0.85rem 1rem; display: flex; flex-wrap: wrap; gap: 0.7rem 1rem; align-items: flex-start; justify-content: space-between; }
+.sns-letter-row[data-letter-state="withdrawn"] { opacity: 0.78; }
+.sns-letter-row-main { flex: 1 1 16rem; min-width: 0; }
+.sns-letter-row-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 0.7rem; align-items: center; }
+.sns-letter-row-actions .sns-btn-secondary { padding: 0.45rem 0.85rem; font-size: 0.8rem; }
+.sns-letter-row-actions .sns-btn-link { display: inline-flex; align-items: center; gap: 0.3rem; }
+.sns-letter-facts { list-style: none; margin: 0.45rem 0 0; padding: 0; font-size: 0.76rem; color: var(--ink-soft); display: flex; flex-direction: column; gap: 0.2rem; }
+.sns-letter-facts li { display: flex; align-items: flex-start; gap: 0.35rem; overflow-wrap: anywhere; }
+.sns-letter-facts svg { flex-shrink: 0; margin-top: 0.15rem; }
+.sns-letter-fact-bad { color: var(--danger); }
+.sns-letter-withdraw-form { flex: 1 1 100%; display: flex; flex-direction: column; gap: 0.45rem; border-top: 1px dashed var(--line); padding-top: 0.7rem; }
+
+/* windows: the letter, and the form that writes one */
+.sns-letter-overlay { position: fixed; inset: 0; z-index: 70; background: rgba(27, 36, 48, 0.6); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.sns-letter-viewer { width: 100%; max-width: 46rem; max-height: 94vh; display: flex; flex-direction: column; overflow: hidden; }
+.sns-letter-viewer-body { padding: 1.1rem 1.2rem 1.4rem; overflow-y: auto; }
+.sns-letter-sheet { max-width: 40rem; margin: 0 auto; }
+.sns-letter-withdrawn { display: flex; gap: 0.5rem; background: var(--stamp-pale); border: 1px solid var(--stamp); border-radius: 10px; padding: 0.7rem 0.85rem; font-size: 0.82rem; margin-bottom: 0.9rem; overflow-wrap: anywhere; }
+.sns-letter-textblock { margin-top: 1rem; font-size: 0.84rem; }
+.sns-letter-textblock summary { cursor: pointer; font-weight: 600; color: var(--signal-deep); }
+.sns-letter-text { margin-top: 0.7rem; line-height: 1.5; }
+.sns-letter-text h4 { font-weight: 700; margin: 0.8rem 0 0.2rem; }
+.sns-letter-text h5 { font-weight: 700; margin: 0.7rem 0 0.15rem; color: var(--ink-soft); }
+.sns-letter-text table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
+.sns-letter-text th, .sns-letter-text td { border: 1px solid var(--line); padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+.sns-letter-text ul { padding-left: 1.2rem; list-style: disc; }
+
+.sns-letter-modal { width: 100%; max-width: 80rem; height: min(94vh, 60rem); display: flex; flex-direction: column; overflow: hidden; }
+.sns-letter-tabs { display: none; gap: 0.25rem; padding: 0 1.2rem; border-bottom: 1px solid var(--line); }
+.sns-letter-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.sns-letter-formpane { overflow-y: auto; padding: 1.1rem 1.3rem 1.5rem; border-right: 1px solid var(--line); }
+.sns-letter-previewpane { overflow-y: auto; padding: 1.1rem 1.3rem 1.5rem; background: var(--paper); }
+.sns-letter-previewpane > svg { max-width: 42rem; margin: 0 auto; }
+.sns-letter-footer { border-top: 1px solid var(--line); padding: 0.75rem 1.2rem; display: flex; flex-direction: column; gap: 0.5rem; background: var(--card); }
+.sns-letter-meter { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; font-weight: 600; }
+.sns-letter-meter.ok { color: var(--standing-green-fg); }
+.sns-letter-meter.long { color: var(--danger); }
+.sns-letter-confirm { display: flex; flex-direction: column; gap: 0.6rem; background: var(--stamp-pale); border: 1px solid var(--stamp); border-radius: 10px; padding: 0.75rem 0.9rem; }
+.sns-letter-confirm:focus { outline: none; }   /* the cursor is placed on the question when it appears, so a screen reader reads it; the buttons below carry the visible focus */
+@media (max-width: 1000px) {
+  .sns-letter-modal { height: 96vh; }
+  .sns-letter-tabs { display: flex; }
+  .sns-letter-grid { grid-template-columns: minmax(0, 1fr); }
+  .sns-letter-formpane { border-right: none; }
+  .sns-letter-grid[data-pane="form"] .sns-letter-previewpane { display: none; }
+  .sns-letter-grid[data-pane="preview"] .sns-letter-formpane { display: none; }
+}
+.sns-wl-step { margin-bottom: 1.5rem; }
+.sns-wl-step-title { display: flex; align-items: center; gap: 0.55rem; font-weight: 700; font-size: 0.95rem; margin-bottom: 0.7rem; }
+.sns-wl-step-n { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--signal-pale); color: var(--signal-deep); font-size: 0.78rem; font-weight: 700; flex-shrink: 0; }
+.sns-wl-step-body { display: flex; flex-direction: column; gap: 0.85rem; }
+.sns-wl-field label, .sns-wl-field legend { font-size: 0.8rem; font-weight: 600; color: var(--ink-soft); }
+.sns-wl-labelrow { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.3rem; }
+.sns-wl-count { font-size: 0.7rem; color: var(--ink-soft); font-family: 'IBM Plex Mono', monospace; flex-shrink: 0; }
+.sns-wl-count[data-over="true"] { color: var(--danger); font-weight: 700; }
+.sns-wl-hint { font-size: 0.72rem; color: var(--ink-soft); margin-top: 0.3rem; }
+.sns-wl-error { font-size: 0.74rem; color: var(--danger); margin-top: 0.3rem; }
+.sns-wl-field textarea.sns-input { resize: vertical; min-height: 3.4rem; line-height: 1.4; }
+.sns-wl-group { border: none; padding: 0; margin: 0; min-width: 0; }
+.sns-wl-group legend { padding: 0; margin-bottom: 0.4rem; }
+.sns-wl-choices { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
+.sns-wl-choice { display: inline-flex; align-items: flex-start; gap: 0.45rem; font-size: 0.85rem; font-weight: 500; color: var(--ink); }
+.sns-wl-choice input { margin-top: 0.2rem; }
+.sns-wl-options { border: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.6rem; min-width: 0; }
+.sns-wl-option { display: flex; flex-direction: column; gap: 0.2rem; border: 1px solid var(--line); border-radius: 10px; padding: 0.7rem 0.85rem 0.7rem 2.2rem; position: relative; cursor: pointer; background: var(--card); }
+.sns-wl-option input { position: absolute; left: 0.8rem; top: 0.85rem; }
+.sns-wl-option[data-checked="true"] { border-color: var(--signal); box-shadow: 0 0 0 2px var(--signal-pale); }
+.sns-wl-option[data-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.sns-wl-option-title { font-weight: 700; font-size: 0.86rem; }
+.sns-wl-option-text { font-size: 0.76rem; color: var(--ink-soft); }

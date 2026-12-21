@@ -24,13 +24,16 @@ try { ({ build } = await import('esbuild')) } catch (e) { console.error('FAIL es
 // ---- bundle every function, the way Netlify does ------------------------------------------------------------------------
 const files = readdirSync(here('netlify/functions')).filter((f) => f.endsWith('.mjs')).sort()
 const bundles = {}
-await ok('there are exactly the three functions: the 5:31 pm email and the two WhatsApp ones', () => assert.deepEqual(files, ['late-payments-alert.mjs', 'whatsapp-send.mjs', 'whatsapp-webhook.mjs']))
+await ok('there are exactly the four functions: the 5:31 pm email, the two WhatsApp ones and the warning-letter email (Update 55)', () => assert.deepEqual(files, ['late-payments-alert.mjs', 'warning-letter-email.mjs', 'whatsapp-send.mjs', 'whatsapp-webhook.mjs']))
+// how big a bundle may be: 150 KB catches an app library pulled in by mistake. The warning-letter email carries the one-page letter (its layout and PDF writer) and
+// the two pictures on it (the Swahili Net logo and the watermark, 134 KB as text), so it may be larger, and is still far below what the whole app would be.
+const BUNDLE_LIMIT = { 'warning-letter-email.mjs': 260000 }
 for (const file of files) {
   await ok(`${file} bundles, and stays small (it does not pull in the app)`, async () => {
     const out = await build({ entryPoints: [here(`netlify/functions/${file}`)], bundle: true, platform: 'node', format: 'esm', target: 'node20', write: false, logLevel: 'silent' })
     const text = out.outputFiles[0].text
     bundles[file] = text
-    assert.ok(text.length < 150000, `bundle is ${text.length} bytes`)
+    assert.ok(text.length < (BUNDLE_LIMIT[file] || 150000), `bundle is ${text.length} bytes`)
     assert.ok(!/from\s*["'](react|react-dom|exceljs|recharts|@supabase\/supabase-js|lucide-react)["']/.test(text), 'a browser library was pulled in')
     assert.ok(!/\bdocument\.|\bwindow\./.test(text), 'browser-only code was pulled in')
     assert.ok(/export\s*\{[^}]*\bdefault\b/.test(text) || /export default/.test(text), 'the function must export a default handler')

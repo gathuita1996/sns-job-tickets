@@ -277,7 +277,19 @@ await ok('the one colour that stays the same in every mode (the dark panel and t
   assert.equal((css.match(/--ink-fixed-dark\s*:/g) || []).length, 1, 'declared once anywhere in the stylesheet')
 })
 
-await ok('Light mode and Dark mode keep exactly the colours they had before update 52', () => {
+// Update 55 added the colours of the three standing chips (good standing, warning, dismissal) on the staff list and in the warning-letter screens: one set for
+// each mode, green, yellow and red, each a background, a text colour and a border. They are the only colours added since update 52.
+const STANDING_LIGHT = {
+  '--standing-green-bg': '#E3F5EA', '--standing-green-fg': '#0E6234', '--standing-green-line': '#7FCF9B',
+  '--standing-yellow-bg': '#FFF2B8', '--standing-yellow-fg': '#5E4400', '--standing-yellow-line': '#E0B800',
+  '--standing-red-bg': '#FBE0DC', '--standing-red-fg': '#98190C', '--standing-red-line': '#D9594A',
+}
+const STANDING_DARK = {
+  '--standing-green-bg': '#14301F', '--standing-green-fg': '#86E3A8', '--standing-green-line': '#2F7A4C',
+  '--standing-yellow-bg': '#3A3210', '--standing-yellow-fg': '#F3D766', '--standing-yellow-line': '#8D7814',
+  '--standing-red-bg': '#3F1D19', '--standing-red-fg': '#FFA396', '--standing-red-line': '#9B3A2F',
+}
+await ok('Light mode and Dark mode keep exactly the colours they had before update 52 (and have only the status colours of update 55 besides)', () => {
   assert.deepEqual(light, {
     '--ink': '#16232E', '--ink-soft': '#4C5F72', '--ink-faint': '#8494A3',
     '--signal': '#1A4C93', '--signal-deep': '#123870', '--signal-pale': '#E7EFFA',
@@ -287,6 +299,7 @@ await ok('Light mode and Dark mode keep exactly the colours they had before upda
     '--overdue': '#C0392B', '--overdue-pale': '#FBE4E1',
     '--paper': '#F7F9FC', '--card': '#FFFFFF', '--line': '#E1E7F0', '--line-soft': '#EEF2F8',
     '--ink-fixed-dark': '#16232E',
+    ...STANDING_LIGHT,
   })
   assert.deepEqual(dark, {
     '--ink': '#EDF1F5', '--ink-soft': '#A3B1BE', '--ink-faint': '#667482',
@@ -296,6 +309,7 @@ await ok('Light mode and Dark mode keep exactly the colours they had before upda
     '--danger': '#E17A63', '--danger-pale': '#3D211C',
     '--overdue': '#E0584A', '--overdue-pale': '#3D1E1A',
     '--paper': '#10161D', '--card': '#1A222B', '--line': '#2B3542', '--line-soft': '#222A34',
+    ...STANDING_DARK,
   })
 })
 

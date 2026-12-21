@@ -17,7 +17,7 @@ function useTheme() {
   return [theme, choose]
 }
 
-// profileExtras = { bank, leave, leaveBadge, conduct, conductBadge, onUploadAvatar, onRemoveAvatar }; profileRequest = { tab, n } opens the window on a tab
+// profileExtras = { bank, leave, leaveBadge, conduct, conductBadge, letters, lettersBadge, onUploadAvatar, onRemoveAvatar }; profileRequest = { tab, n } opens the window on a tab
 // (the dashboard's "My leave" card uses it).
 export default function Header({ currentUser, onLogout, onUpdateProfile, subtitle, settings, profileExtras = {}, profileRequest }) {
   const [openTab, setOpenTab] = useState(null)
@@ -31,7 +31,7 @@ export default function Header({ currentUser, onLogout, onUpdateProfile, subtitl
   return (
     <>
     <header className="no-print sns-border-b sns-bg-card" style={{ position: 'sticky', top: 0, zIndex: 30 }}>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between" style={{ paddingTop: '0.85rem', paddingBottom: '0.85rem' }}>
+      <div className="sns-wrap flex items-center justify-between" style={{ paddingTop: '0.85rem', paddingBottom: '0.85rem' }}>
         <div className="flex items-center gap-3">
           <div className="sns-brand-mark" style={{ width: 36, height: 36 }}><img src={logoIcon} alt="Swahili Net Solution" /></div>
           <div>
@@ -57,7 +57,7 @@ export default function Header({ currentUser, onLogout, onUpdateProfile, subtitl
     </header>
     {openTab && (
       <ProfileFormModal
-        profile={currentUser} isSelf canEditNumber={false} settings={settings} leave={profileExtras.leave} leaveBadge={profileExtras.leaveBadge} conduct={profileExtras.conduct} conductBadge={profileExtras.conductBadge} data={profileExtras.data} contract={profileExtras.contract}
+        profile={currentUser} isSelf canEditNumber={false} settings={settings} leave={profileExtras.leave} leaveBadge={profileExtras.leaveBadge} conduct={profileExtras.conduct} conductBadge={profileExtras.conductBadge} letters={profileExtras.letters} lettersBadge={profileExtras.lettersBadge} data={profileExtras.data} contract={profileExtras.contract}
         initialTab={openTab} bank={profileExtras.bank} layer={55}
         onUploadAvatar={profileExtras.onUploadAvatar} onRemoveAvatar={profileExtras.onRemoveAvatar}
         onClose={() => setOpenTab(null)}

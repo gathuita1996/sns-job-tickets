@@ -4,6 +4,8 @@ import Avatar from './Avatar'
 import ContractCard from './ContractCard'
 import ContractModal from './ContractModal'
 import { ConductStatus } from './CodeOfConduct'
+import { StandingChip, StaffLetters } from './WarningLetters'
+import { warningLevel } from '../lib/warningLetter'
 import { ConfirmDialog, EmptyState, StatCard, StatusBadge } from './shared'
 import { LEAVE_STATUS_BADGE, LEAVE_STATUS_LABEL, NO_NOTICE_LABEL, absentNowIds, dayCount, formatLeaveRange, leaveYearLabel } from '../lib/leave'
 import { DEPARTMENTS, departmentLabel, formatDate, formatKSh, isInPeriod, isOverdue } from '../lib/helpers'
@@ -27,7 +29,7 @@ const Section = ({ title, action, children }) => (
 // One page with everything about one staff member, for the admins.
 //   bankKnown (Update 51): whether the bank details have been read. A member whose profile is not complete gets a notice saying what
 //   is still missing; while the bank details are not known they are left out of that check instead of being reported as empty.
-export default function StaffDetail({ member, bank, bankKnown = false, jobs, customers, expenses, visits, routers, leaveRequests, leaveAdjustments, leaveRow, policy, userMap, commissionRate, onBack, onEdit, onOpenCustomers, onPromote, onToggleTeamLead, onSetDirector, onUpdateDepartment, contract, contractHistory = [], canEditContract = false, onSaveContract, policyDays = 21, conduct = null }) {
+export default function StaffDetail({ member, bank, bankKnown = false, jobs, customers, expenses, visits, routers, leaveRequests, leaveAdjustments, leaveRow, policy, userMap, commissionRate, onBack, onEdit, onOpenCustomers, onPromote, onToggleTeamLead, onSetDirector, onUpdateDepartment, contract, contractHistory = [], canEditContract = false, onSaveContract, policyDays = 21, conduct = null, letters = null, currentUserId = null }) {
   const [editingContract, setEditingContract] = useState(false)
   const [confirm, setConfirm] = useState(null)        // null | 'promote' | 'director'
   const currentDirector = Object.values(userMap || {}).find((u) => u.isDirector)
@@ -60,6 +62,7 @@ export default function StaffDetail({ member, bank, bankKnown = false, jobs, cus
             <span className="sns-badge sns-badge-progress">{departmentLabel(member.department)}</span>
             {member.isTeamLead && <span className="sns-badge" style={{ background: 'var(--confirmed-pale)', color: 'var(--confirmed)' }}><Star size={11} /> Team Lead</span>}
             {member.isDirector && <span className="sns-badge" style={{ background: 'var(--stamp-pale)', color: 'var(--stamp-deep)' }}><Award size={11} /> Director</span>}
+            {letters && !member.isDirector && <StandingChip level={warningLevel(letters.rows, member.id, letters.today)} />}
             {leaveRow?.on_leave_today && <span className="sns-badge sns-badge-pending">{absentNowIds(myLeave).has(member.id) ? 'Absent today (no notice)' : 'On leave today'}</span>}
           </div>
           <p className="flex items-center gap-4 sns-text-soft" style={{ fontSize: '0.85rem', flexWrap: 'wrap' }}>
@@ -133,7 +136,13 @@ export default function StaffDetail({ member, bank, bankKnown = false, jobs, cus
               <Row label="Bank">{bank.bankName}</Row><Row label="Account number"><span className="sns-mono">{bank.accountNumber}</span></Row>
               <Row label="Account name">{bank.accountName}</Row><Row label="Branch">{bank.branch}</Row></>) : <p className="sns-text-soft" style={{ fontSize: '0.85rem' }}>Not provided yet. {member.fullName.split(' ')[0]} can add them under My profile.</p>}
           </Section>
-          {conduct && <Section title="Code of Conduct"><ConductStatus person={member} acceptances={conduct.rows} loaded={conduct.loaded} error={conduct.error} /></Section>}
+          {letters && !member.isDirector && (
+            <Section title="Warning letters">
+              <StaffLetters member={member} letters={letters.rows} today={letters.today} loaded={letters.loaded} error={letters.error} canIssue={member.id !== currentUserId}
+                onIssue={letters.onIssue} onWithdraw={letters.onWithdraw} onResend={letters.onResend} />
+            </Section>
+          )}
+          {conduct && <Section title="Code of Conduct"><ConductStatus person={member} acceptances={conduct.rows} disagreements={conduct.disagreements || []} loaded={conduct.loaded} error={conduct.error} /></Section>}
           <Section title="Leave" action={leaveRow ? <span className="sns-text-faint" style={{ fontSize: '0.74rem' }}>{leaveYearLabel(leaveRow.leave_year, policy.year_start_month)}</span> : null}>
             {leaveRow && leaveRow.eligible === false && <p className="sns-text-soft" style={{ fontSize: '0.85rem', marginBottom: '0.6rem' }}>Not eligible for annual leave: {contract ? 'short-term contract' : 'no contract on file'}. Leave days are added when the Director sets a 1-year contract.</p>}
             {leaveRow && leaveRow.eligible !== false && <p style={{ fontSize: '0.86rem', marginBottom: '0.6rem' }}><strong>{dayCount(leaveRow.remaining)}</strong> left of {leaveRow.entitlement} · {leaveRow.used_requests + leaveRow.adjustments} used{leaveRow.pending ? ` · ${leaveRow.pending} waiting` : ''}{myAdj.length ? ` (includes ${myAdj.reduce((s, a) => s + Number(a.days), 0)} opening)` : ''}</p>}

@@ -194,10 +194,11 @@ function ProfileFields({ profile, bank, contract, canEditNumber, isSelf, onClose
 
 // "My profile": picture, details, bank details, and (for yourself) Leave. An admin also gets Settings.
 // layer is the window's z-index: the header opens it at 55 so it sits above a job form that is open behind it (Update 50).
-export default function ProfileFormModal({ profile, isSelf, canEditNumber, settings, leave, leaveBadge, conduct, conductBadge, data, contract, initialTab, bank, layer = 50, onClose, onSave, onUploadAvatar, onRemoveAvatar }) {
+export default function ProfileFormModal({ profile, isSelf, canEditNumber, settings, leave, leaveBadge, conduct, conductBadge, letters, lettersBadge, data, contract, initialTab, bank, layer = 50, onClose, onSave, onUploadAvatar, onRemoveAvatar }) {
   const tabs = [{ key: 'profile', label: isSelf ? 'My profile' : 'Profile' }]
   if (leave) tabs.push({ key: 'leave', label: 'Leave', badge: leaveBadge })
   if (conduct) tabs.push({ key: 'conduct', label: 'Code of Conduct', badge: conductBadge, badgeClass: 'sns-badge-progress' })        // Update 54
+  if (letters) tabs.push({ key: 'letters', label: 'Warning letters', badge: lettersBadge, badgeClass: 'sns-badge-overdue' })        // Update 55: only for a person who has been given one
   if (data) tabs.push({ key: 'data', label: 'Data & Backup' })
   if (settings) tabs.push({ key: 'settings', label: 'Settings' })
   const [tab, setTab] = useState(tabs.some((t) => t.key === initialTab) ? initialTab : 'profile')
@@ -221,6 +222,7 @@ export default function ProfileFormModal({ profile, isSelf, canEditNumber, setti
         {tab === 'settings' && settings ? <div style={{ padding: '1.4rem' }}>{settings}</div>
           : tab === 'leave' && leave ? <div style={{ padding: '1.4rem' }}>{leave}</div>
           : tab === 'conduct' && conduct ? <div style={{ padding: '1.4rem' }}>{conduct}</div>
+          : tab === 'letters' && letters ? <div style={{ padding: '1.4rem' }}>{letters}</div>
           : tab === 'data' && data ? <div style={{ padding: '1.4rem' }}>{data}</div>
           : <ProfileFields profile={profile} bank={bank} contract={contract} canEditNumber={canEditNumber} isSelf={isSelf} onClose={onClose} onSave={onSave} onUploadAvatar={onUploadAvatar} onRemoveAvatar={onRemoveAvatar} />}
       </div>

@@ -3,6 +3,7 @@ import { AlertCircle, ArrowLeft, Plane, Calendar, CheckCircle2, ClipboardCheck, 
 import Header from './Header'
 import ProfileBanner from './ProfileBanner'
 import { ConductBanner } from './CodeOfConduct'
+import { WarningLetterBanner } from './WarningLetters'
 import CustomerViewModal from './CustomerViewModal'
 import JobFormModal from './JobForm'
 import JobsTable from './JobsTable'
@@ -15,7 +16,7 @@ import { formatKSh, formatDate, isOverdue, isInPeriod, getPeriodRange, isInRange
 import FieldVisits from './FieldVisits'
 import { analyzePlaces } from '../lib/visitsIntel'
 import { jobFilingGate } from '../lib/profileComplete'
-import { conductState } from '../lib/codeOfConduct'
+import { conductAnswer } from '../lib/codeOfConduct'
 import { MapPin } from 'lucide-react'
 
 
@@ -46,7 +47,8 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
   // Update 54: until the Code of Conduct is signed, a notice says so (once it is known that it is not signed: nobody is told before the signed
   // copies have been read, and nobody is told when they could not be read).
   const conduct = (extras && extras.conduct) || null
-  const conductPending = Boolean(conduct && conduct.loaded && !conduct.error && conductState(currentUser, conduct.rows) === 'unsigned')
+  // Update 55: a member who recorded that they disagree sees a notice worded for that (they are still unsigned)
+  const conductAnswerNow = conduct && conduct.loaded && !conduct.error ? conductAnswer(currentUser, conduct.rows, conduct.disagreements || []) : 'unknown'
   const openConduct = () => setProfileRequest({ tab: 'conduct', n: Date.now() })
 
   const isSales = currentUser.department === 'sales'
@@ -112,10 +114,11 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
   return (
     <div className="sns-shell">
       <Header currentUser={currentUser} onLogout={onLogout} onUpdateProfile={onUpdateProfile} subtitle="Ticketing System" profileExtras={extras && extras.header} profileRequest={profileRequest} />
-      <main className="max-w-6xl mx-auto px-4 sm:px-6" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
+      <main className="sns-wrap" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
 
         <ProfileBanner missing={profileGate.missing} onOpen={openProfile} />
-        <ConductBanner state={conductPending ? 'unsigned' : 'signed'} onOpen={openConduct} />
+        <ConductBanner state={conductAnswerNow === 'unsigned' || conductAnswerNow === 'disagreed' ? conductAnswerNow : 'signed'} onOpen={openConduct} />
+        <WarningLetterBanner letters={extras && extras.myLetters} onOpened={extras && extras.onOpenLetter} />
 
         {stats.overdue > 0 && (
           <div className="sns-alert-banner" style={{ marginBottom: '1.25rem' }}>

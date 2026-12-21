@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Calendar, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Wallet } from 'lucide-react'
+import { AlertCircle, Calendar, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Wallet } from 'lucide-react'
 import Avatar from './Avatar'
 import { EmptyState, StatCard } from './shared'
 import TransportReport from './TransportReport'
 import { departmentLabel, formatDate, formatKSh, formatPeriodLabel, getPeriodRange, toDateInputValue } from '../lib/helpers'
-import { transportReport, tripRoute } from '../lib/reportsCore'
+import { transportReport, tripRoute, unpaidTransport } from '../lib/reportsCore'
 
 // Transport: the day's trips and who is still owed, with the Daily and Monthly reports one click away. A report opens as a page.
 export default function TransportTab({ users, jobs, onMarkPaid, currentUser }) {
@@ -17,6 +17,11 @@ export default function TransportTab({ users, jobs, onMarkPaid, currentUser }) {
   const dayReport = useMemo(() => transportReport(jobs, users, day.start, day.end), [jobs, users, day])
   const monthReport = useMemo(() => transportReport(jobs, users, month.start, month.end), [jobs, users, month])
   const rows = [...dayReport.rows].sort((a, b) => b.unpaid - a.unpaid || b.total - a.total)
+  // Update 55: all the transport that is still unpaid, on any day (the tab shows one day at a time, so a day with money owed is easy to miss)
+  const unpaid = useMemo(() => unpaidTransport(jobs, users), [jobs, users])
+  const viewedKey = toDateInputValue(anchor)
+  const MAX_DAYS = 8
+  const goTo = (key) => { setExpandedId(null); setAnchor(new Date(`${key}T12:00:00`)) }
 
   if (report) return <TransportReport mode={report} anchor={anchor} jobs={jobs} users={users} generatedBy={currentUser && currentUser.fullName} onBack={() => setReport(null)} />
 
@@ -33,6 +38,26 @@ export default function TransportTab({ users, jobs, onMarkPaid, currentUser }) {
           <button type="button" onClick={() => setReport('month')} className="sns-btn-primary"><Calendar size={15} /> Monthly report</button>
         </div>
       </div>
+
+      {unpaid.count > 0 && (
+        <section className="sns-transport-notice no-print" role="status" aria-label="Unpaid transport" data-transport-notice="true">
+          <AlertCircle size={20} className="sns-transport-notice-icon" aria-hidden="true" />
+          <div className="sns-transport-notice-text">
+            <p className="sns-transport-notice-title">{formatKSh(unpaid.amount)} of transport is still unpaid</p>
+            <p>{unpaid.count} {unpaid.count === 1 ? 'trip' : 'trips'} owed to {unpaid.people} {unpaid.people === 1 ? 'staff member' : 'staff'}, on {unpaid.days.length} {unpaid.days.length === 1 ? 'day' : 'days'}. Open a day to mark it as paid.</p>
+            <div className="sns-transport-days" role="group" aria-label="Days with unpaid transport">
+              {unpaid.days.slice(0, MAX_DAYS).map((d) => (
+                <button key={d.date} type="button" className="sns-transport-day" aria-pressed={d.date === viewedKey} data-day={d.date} onClick={() => goTo(d.date)}
+                  title={`${d.count} ${d.count === 1 ? 'trip' : 'trips'} unpaid on ${formatDate(`${d.date}T12:00:00`)}`}>
+                  {formatDate(`${d.date}T12:00:00`)} · {formatKSh(d.amount)}
+                </button>
+              ))}
+              {unpaid.days.length > MAX_DAYS && <span className="sns-text-soft" style={{ fontSize: '0.78rem', alignSelf: 'center' }}>and {unpaid.days.length - MAX_DAYS} more {unpaid.days.length - MAX_DAYS === 1 ? 'day' : 'days'}</span>}
+            </div>
+          </div>
+          {unpaid.oldest !== viewedKey && <button type="button" className="sns-btn-secondary sns-transport-notice-btn" onClick={() => goTo(unpaid.oldest)}>Go to the oldest unpaid day</button>}
+        </section>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" style={{ marginBottom: '1.1rem' }}>
         <StatCard label={isToday ? 'Spent today' : 'Spent this day'} value={formatKSh(dayReport.total)} icon={Wallet} />

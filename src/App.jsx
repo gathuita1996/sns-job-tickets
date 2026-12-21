@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabaseClient'
-import { mapProfile, mapJob, jobToDbFields, mapCustomer, customerToDbFields, mapExpense, expenseToDbFields, serviceToDbFields, mapStockItem, stockItemToDbFields, mapStockIn, stockInToDbFields, mapStockOut, stockOutToDbFields , mapPlace, placeToDbFields, mapVisit, visitToDbFields, mapBank, bankToDbFields, mapRetrievedRouter, retrievedRouterToDbFields, issueRouterArgs, mapLeaveRequest, mapLeaveAdjustment, mapHoliday, mapDeviceItem, mapContract, contractToDbFields, mapContractChange, mapReceipt, mapReceiptMessage, mapApHost, apHostToDbFields, mapConductAcceptance, conductAcceptanceToDbFields } from './lib/mappers'
+import { mapProfile, mapJob, jobToDbFields, mapCustomer, customerToDbFields, mapExpense, expenseToDbFields, serviceToDbFields, mapStockItem, stockItemToDbFields, mapStockIn, stockInToDbFields, mapStockOut, stockOutToDbFields , mapPlace, placeToDbFields, mapVisit, visitToDbFields, mapBank, bankToDbFields, mapRetrievedRouter, retrievedRouterToDbFields, issueRouterArgs, mapLeaveRequest, mapLeaveAdjustment, mapHoliday, mapDeviceItem, mapContract, contractToDbFields, mapContractChange, mapReceipt, mapReceiptMessage, mapApHost, apHostToDbFields, mapConductAcceptance, conductAcceptanceToDbFields, mapConductDisagreement, conductDisagreementToDbFields, mapWarningLetter, warningLetterToDbFields } from './lib/mappers'
 import { apHostErrorMessage, apHostLoadMessage } from './lib/apHosts'
-import { CURRENT_CODE_VERSION, conductErrorMessage, conductLoadMessage, conductState } from './lib/codeOfConduct'
+import { CURRENT_CODE_VERSION, conductErrorMessage, conductLoadMessage, conductState, disagreeErrorMessage } from './lib/codeOfConduct'
 import { fetchAll } from './lib/dataIO'
+import { letterErrorMessage, unopenedLetters } from './lib/warningLetter'
+import { sendLetterEmail } from './lib/letterApi'
+import { eatDateKey } from './lib/eat'
 import { processAvatar } from './lib/image'
 import { currentLeaveYear } from './lib/leave'
 import LeavePanel from './components/LeavePanel'
 import ContractCard from './components/ContractCard'
 import { ConductTab } from './components/CodeOfConduct'
+import { MemberLetters } from './components/WarningLetters'
 import { COMMISSION_DEPARTMENTS } from './lib/helpers'
 import { isProfileIncompleteError } from './lib/profileComplete'
 import { FAULT_REPORT_MESSAGE, isFaultReportError } from './lib/faultReport'
@@ -31,6 +35,10 @@ export default function App() {
   const [conductRows, setConductRows] = useState([])        // signed Codes of Conduct (Update 54): a member's own, every one for an admin
   const [conductLoaded, setConductLoaded] = useState(false)  // true once they have been read (so nobody is told to sign before we know)
   const [conductError, setConductError] = useState('')
+  const [disagreeRows, setDisagreeRows] = useState([])           // recorded "Disagree" answers (Update 55): a member's own, every one for an admin
+  const [letterRows, setLetterRows] = useState([])               // warning letters (Update 55): a member's own, every one for the Director
+  const [lettersLoaded, setLettersLoaded] = useState(false)      // true once they have been read (so nobody is told there are none before we know)
+  const [lettersError, setLettersError] = useState('')
   const [lastBackup, setLastBackup] = useState({ at: null, by: null })
   const [bankDetails, setBankDetails] = useState({})
   const [bankLoaded, setBankLoaded] = useState(false)     // true once the bank details have been read (the profile check needs them)
@@ -105,6 +113,7 @@ export default function App() {
     await refreshContracts()
     await refreshBank(profile)
     await refreshConduct()
+    await refreshLetters()
     setBooting(false)
   }
 
@@ -148,7 +157,20 @@ export default function App() {
       setConductRows((await fetchAll('code_of_conduct_acceptances')).map(mapConductAcceptance))
       setConductError('')
     } catch (error) { setConductError(conductLoadMessage(error)) }
+    // The recorded "Disagree" answers (Update 55) are read on their own: until update 55 is in the database the table is missing, and then the
+    // Code of Conduct works exactly as before (nobody has disagreed on record).
+    try { setDisagreeRows((await fetchAll('code_of_conduct_disagreements')).map(mapConductDisagreement)) } catch { /* update 55 not applied yet, or offline: keep what is shown */ }
     setConductLoaded(true)
+  }
+
+  // Warning letters (Update 55). The database lets a member read only their own and the Director every one; nobody else gets any. When update 55
+  // is not in the database yet the table is missing: that is reported to the Director's screen, and a member simply sees no letters.
+  async function refreshLetters() {
+    try {
+      setLetterRows((await fetchAll('warning_letters')).map(mapWarningLetter))
+      setLettersError('')
+    } catch (error) { setLettersError(letterErrorMessage(error, 'The warning letters could not be loaded. Check the connection and try again.')) }
+    setLettersLoaded(true)
   }
 
   async function refreshPlaces() {
@@ -283,8 +305,12 @@ export default function App() {
         setApHosts([])
         setApHostsError('')
         setConductRows([])
+        setDisagreeRows([])
         setConductLoaded(false)
         setConductError('')
+        setLetterRows([])
+        setLettersLoaded(false)
+        setLettersError('')
         setBankDetails({})
         setBankLoaded(false)
         setAuthView('login')
@@ -316,9 +342,11 @@ export default function App() {
   // Other admins' backups show up here without a reload, and the leave numbers refresh when the window regains focus.
   useEffect(() => {
     if (!currentUser) return undefined
-    const onFocus = () => { if (currentUserRef.current) { refreshLeave(); if (currentUserRef.current.role === 'admin') { refreshAppSettings(); refreshReceipts(); refreshReceiptMessages(); refreshApHosts(); refreshConduct() } } }
+    const onFocus = () => { if (currentUserRef.current) { refreshLeave(); refreshLetters(); if (currentUserRef.current.role === 'admin') { refreshAppSettings(); refreshReceipts(); refreshReceiptMessages(); refreshApHosts(); refreshConduct() } } }
     window.addEventListener('focus', onFocus)
     let channel = null, receiptsChannel = null
+    // a letter issued to (or opened by, or withdrawn for) this person shows up without a reload; the database only tells each person about their own
+    const lettersChannel = supabase.channel('letters-realtime').on('postgres_changes', { event: '*', schema: 'public', table: 'warning_letters' }, () => refreshLetters()).subscribe()
     if (currentUser.role === 'admin') {
       channel = supabase.channel('settings-realtime').on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, () => refreshAppSettings()).subscribe()
       // a receipt sent (or deleted) by another admin changes who is Active, so the list follows it
@@ -328,7 +356,7 @@ export default function App() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'receipt_messages' }, () => refreshReceiptMessages())
         .subscribe()
     }
-    return () => { window.removeEventListener('focus', onFocus); if (channel) supabase.removeChannel(channel); if (receiptsChannel) supabase.removeChannel(receiptsChannel) }
+    return () => { window.removeEventListener('focus', onFocus); if (channel) supabase.removeChannel(channel); if (receiptsChannel) supabase.removeChannel(receiptsChannel); supabase.removeChannel(lettersChannel) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id])
 
@@ -553,6 +581,63 @@ export default function App() {
     }
     showToast('Code of Conduct signed.')
     await refreshConduct()
+    return { ok: true }
+  }
+
+  // Recording "Disagree" on the Code of Conduct (Update 55): a person records their own answer, once, with an optional short reason. The database
+  // puts the department and the time there itself and refuses a second answer, and nobody can change or remove it afterwards. Answers
+  // { ok, message } like signing does; a person who has already answered somewhere else (another device) gets the answers read again.
+  async function handleDisagreeConduct(reason) {
+    const me = currentUserRef.current
+    const { error } = await supabase.from('code_of_conduct_disagreements').insert(conductDisagreementToDbFields(me.id, CURRENT_CODE_VERSION, reason))
+    if (error) {
+      await refreshConduct()
+      return { ok: false, message: disagreeErrorMessage(error) }
+    }
+    showToast('Your answer was recorded.')
+    await refreshConduct()
+    return { ok: true }
+  }
+
+  // ---- Warning letters (Update 55) ------------------------------------------------------------------------------------------
+  // Issuing: only the Director can (the database refuses everyone else, and a letter to oneself). The database checks every word again, writes the
+  // date, the reference number and the name itself, and refuses a letter that does not climb the ladder (a second warning when a second is already
+  // in force). Then the server emails the letter; if that fails the letter is still issued and the Director is told. Answers { ok, message?, letter?, email? }.
+  async function handleIssueLetter(member, payload) {
+    const { data, error } = await supabase.from('warning_letters').insert(warningLetterToDbFields(member.id, payload)).select('*').single()
+    if (error) {
+      await refreshLetters()
+      return { ok: false, message: letterErrorMessage(error) }
+    }
+    const letter = mapWarningLetter(data)
+    const email = await sendLetterEmail(supabase, letter.id)
+    await refreshLetters()
+    return { ok: true, letter, email }
+  }
+
+  // "Send the email again" (the first try failed, or nobody has sent it yet)
+  async function handleResendLetterEmail(letter) {
+    const result = await sendLetterEmail(supabase, letter.id)
+    await refreshLetters()
+    if (result.ok) showToast(`The letter was emailed to ${result.to}.`)
+    else showToast(result.message, 'error')
+    return result
+  }
+
+  // A member opening their own letter: the database remembers the first time (it is the Director's proof that the letter was seen)
+  async function handleOpenLetter(letter) {
+    const me = currentUserRef.current
+    if (!me || letter.memberId !== me.id || letter.viewedAt) return
+    const { error } = await supabase.rpc('mark_warning_letter_viewed', { p_id: letter.id })
+    if (!error) await refreshLetters()
+  }
+
+  // The Director withdrawing a letter (issued by mistake, for example): it stays in the profile, marked as withdrawn, with the reason
+  async function handleWithdrawLetter(letter, reason) {
+    const { error } = await supabase.rpc('withdraw_warning_letter', { p_id: letter.id, p_reason: reason })
+    if (error) return { ok: false, message: letterErrorMessage(error, 'The letter could not be withdrawn. Please try again.') }
+    showToast('The letter was withdrawn.')
+    await refreshLetters()
     return { ok: true }
   }
 
@@ -1010,7 +1095,7 @@ export default function App() {
 
   // After an import or restore: reload everything the admin sees.
   async function handleDataChanged() {
-    await Promise.all([refreshJobs(), refreshCustomers(), refreshExpenses(), refreshRetrievedRouters(), refreshLeave(), refreshContracts(), refreshBank(), refreshUsers(), refreshStockItems(), refreshStockIn(), refreshStockOut(), refreshPlaces(), refreshVisits(), refreshReceipts(), refreshReceiptMessages(), refreshApHosts(), refreshConduct()])
+    await Promise.all([refreshJobs(), refreshCustomers(), refreshExpenses(), refreshRetrievedRouters(), refreshLeave(), refreshContracts(), refreshBank(), refreshUsers(), refreshStockItems(), refreshStockIn(), refreshStockOut(), refreshPlaces(), refreshVisits(), refreshReceipts(), refreshReceiptMessages(), refreshApHosts(), refreshConduct(), refreshLetters()])
   }
 
   async function handleAddStockIn(formData) {
@@ -1185,13 +1270,21 @@ export default function App() {
     </>)
   }
 
+  // Update 55: the letters of the signed-in person (the notice and their profile tab) and, for the Director, every letter
+  const todayKey = eatDateKey(new Date())
+  const myLetters = letterRows.filter((l) => l.memberId === currentUser.id)
+  const myUnopened = unopenedLetters(myLetters, currentUser.id).filter((l) => !l.withdrawnAt)
   const extras = {
+    myLetters, onOpenLetter: handleOpenLetter,
+    letters: currentUser.isDirector ? { rows: letterRows, loaded: lettersLoaded, error: lettersError, today: todayKey, onIssue: handleIssueLetter, onWithdraw: handleWithdrawLetter, onResend: handleResendLetterEmail } : null,
     lastBackup, bankDetails, bankKnown: bankLoaded, onBackupRecorded: handleBackupRecorded,
     onRefreshStaff: () => Promise.all([refreshUsers(), refreshBank()]),      // update 51: the Staff tab reads the staff and their bank details again
     header: {
       bank: bankDetails[currentUser.id], bankKnown: bankLoaded, onUploadAvatar: handleUploadAvatar, onRemoveAvatar: handleRemoveAvatar,
-      conduct: <ConductTab profile={currentUser} acceptances={conductRows} loaded={conductLoaded} error={conductError} onSign={handleSignConduct} />,
+      conduct: <ConductTab profile={currentUser} acceptances={conductRows} disagreements={disagreeRows} loaded={conductLoaded} error={conductError} onSign={handleSignConduct} onDisagree={handleDisagreeConduct} />,
       conductBadge: conductLoaded && !conductError && conductState(currentUser, conductRows) === 'unsigned' ? '1' : undefined,
+      letters: myLetters.length > 0 ? <MemberLetters letters={myLetters} member={currentUser} today={todayKey} loaded={lettersLoaded} error={currentUser.isDirector ? lettersError : ''} onOpened={handleOpenLetter} /> : undefined,
+      lettersBadge: myUnopened.length > 0 ? String(myUnopened.length) : undefined,
       contract: <ContractCard contract={contracts[currentUser.id]} history={contractHistory.filter((h) => h.memberId === currentUser.id)} policyDays={leavePolicy.annual_days} heading />,
       leave: leaveSummary && leaveSummary.eligible === false ? undefined : (
         <LeavePanel userId={currentUser.id} isDirector={currentUser.isDirector}
@@ -1206,7 +1299,7 @@ export default function App() {
     },
     contracts: { byMember: contracts, history: contractHistory, onSave: handleSaveContract },
     apHosts: { rows: apHosts, error: apHostsError, onAdd: handleAddApHost, onUpdate: handleUpdateApHost, onDelete: handleDeleteApHost },
-    conduct: { rows: conductRows, loaded: conductLoaded, error: conductError },
+    conduct: { rows: conductRows, disagreements: disagreeRows, loaded: conductLoaded, error: conductError },
     receipts: { rows: receipts, messages: receiptMessages, client: supabase, onRefresh: refreshReceipts, onRefreshMessages: refreshReceiptMessages, notify: showToast },
     routers: { rows: retrievedRouters, deviceItems, onAdd: handleAddRouter, onUpdate: handleUpdateRouter, onSetStatus: handleSetRouterStatus, onDelete: handleDeleteRouter,
       onIssue: handleIssueRouter, onUndoReissue: handleUndoReissue, onMarkWorking: handleMarkRouterWorking, onLink: handleLinkRouters, onSetItems: handleSetRouterItems, onRefresh: handleRefreshStock },

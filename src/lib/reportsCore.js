@@ -50,6 +50,25 @@ export function transportReport(jobs, users, start, end) {
   }
 }
 
+// Transport that is still unpaid, for the red count on the Transport tab and the notice inside it (Update 55).
+// A trip counts when it has an amount over zero and no paid date: the very same rule as the 5:31 pm email (netlify/lib/lateAlert.mjs,
+// isTransportOwed), and a day's "Unpaid" figure above adds up to the same trips. Money is compared in whole cents, as the email does.
+//   -> { count: trips, cents, amount: KSh, people: how many staff are owed, days: [{ date: 'YYYY-MM-DD', count, amount }] oldest first, oldest: the first of them or null }
+export function unpaidTransport(jobs, users = []) {
+  const trips = (jobs || []).filter((j) => Math.round(num(j.transportAmount) * 100) > 0 && !j.transportPaidAt)
+  const days = new Map(), people = new Set()
+  let cents = 0
+  for (const j of trips) {
+    const c = Math.round(num(j.transportAmount) * 100)
+    cents += c; people.add(j.memberId)
+    const d = toDateInputValue(j.createdAt)
+    const g = days.get(d) || { date: d, count: 0, cents: 0 }
+    g.count++; g.cents += c; days.set(d, g)
+  }
+  const list = [...days.values()].sort((a, b) => a.date.localeCompare(b.date)).map((g) => ({ date: g.date, count: g.count, amount: g.cents / 100 }))
+  return { count: trips.length, cents, amount: cents / 100, people: people.size, days: list, oldest: list.length ? list[0].date : null }
+}
+
 export const tripRoute = (j) => `${j.transportFrom || '—'} → ${(j.transportTo && j.transportTo.length ? j.transportTo : ['—']).join(' → ')}`
 
 // An Excel copy of the transport report: who spent what, and every trip behind it.

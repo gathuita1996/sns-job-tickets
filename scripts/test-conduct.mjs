@@ -174,8 +174,8 @@ await ok('the count counts members only, and lists who has not signed', () => {
   assert.equal(s.total, 2)
   assert.equal(s.signed, 1)
   assert.deepEqual(s.unsigned.map((p) => p.id), ['u-sam'])
-  assert.deepEqual(conductSummary([ANN], []), { signed: 0, unsigned: [], total: 0 })
-  assert.deepEqual(conductSummary(null, null), { signed: 0, unsigned: [], total: 0 })
+  assert.deepEqual(conductSummary([ANN], []), { signed: 0, unsigned: [], disagreed: [], total: 0 })
+  assert.deepEqual(conductSummary(null, null), { signed: 0, unsigned: [], disagreed: [], total: 0 })
 })
 
 await ok('the moment of signing is shown in Kenya time (UTC+3), whatever the device\'s own time zone is', () => {
@@ -295,14 +295,14 @@ await ok('"My profile" has a Code of Conduct tab after Leave, for every kind of 
   assert.match(pf, /tab === 'conduct' && conduct \?/)
   assert.match(read('src/components/Header.jsx'), /conduct=\{profileExtras\.conduct\} conductBadge=\{profileExtras\.conductBadge\}/)
   const app = read('src/App.jsx')
-  assert.match(app, /conduct: <ConductTab profile=\{currentUser\} acceptances=\{conductRows\} loaded=\{conductLoaded\} error=\{conductError\} onSign=\{handleSignConduct\} \/>/)
+  assert.match(app, /conduct: <ConductTab profile=\{currentUser\} acceptances=\{conductRows\} disagreements=\{disagreeRows\} loaded=\{conductLoaded\} error=\{conductError\} onSign=\{handleSignConduct\} onDisagree=\{handleDisagreeConduct\} \/>/)
   assert.match(app, /conductBadge: conductLoaded && !conductError && conductState\(currentUser, conductRows\) === 'unsigned' \? '1' : undefined/, 'a small badge on the tab until a member has signed, and never for an admin')
 })
 
 await ok('the reader shows the whole Code, with Agree and Disagree under the acknowledgement; Agree asks for Full Name, ID Number and Phone Number; Submit asks "are you sure"', () => {
   const src = read('src/components/CodeOfConduct.jsx')
   assert.match(src, /<input type="checkbox" checked=\{choice === 'agree'\} onChange=\{\(\) => pick\('agree'\)\} \/>[^\n]*<span>Agree<\/span>/)
-  assert.match(src, /<input type="checkbox" checked=\{choice === 'disagree'\} onChange=\{\(\) => pick\('disagree'\)\} \/>[^\n]*<span>Disagree<\/span>/)
+  assert.match(src, /<input type="checkbox" checked=\{choice === 'disagree'\} disabled=\{recorded\} onChange=\{\(\) => pick\('disagree'\)\} \/>[^\n]*<span>Disagree<\/span>/)
   assert.match(src, /setChoice\(\(c\) => \(c === which \? null : which\)\)/, 'one or the other, never both')
   for (const label of ['Full Name', 'ID Number', 'Phone Number']) assert.ok(src.includes(`label="${label}"`), label)
   assert.match(src, /choice === 'agree' && \(\s+<form/, 'the three boxes only appear after Agree')
@@ -312,13 +312,23 @@ await ok('the reader shows the whole Code, with Agree and Disagree under the ack
   assert.match(src, /setConfirm\(result\.clean\)/, 'only what passed the checks reaches the question')
 })
 
-await ok('Disagree saves nothing: it says what to do and offers no way to submit', () => {
+await ok('Disagree is recorded (Update 55): a reason box, a button, one more "are you sure", and a recorded notice; it is sent from exactly one place', () => {
   const src = read('src/components/CodeOfConduct.jsx')
-  const disagree = section(src, "{choice === 'disagree' && (", ')}')
-  assert.match(disagree, /You ticked Disagree, so nothing has been saved\./)
-  assert.ok(!/onSign|<button|<form/.test(disagree), 'no button, no form, nothing sent')
+  const form = section(src, "{choice === 'disagree' && !recorded && (", "{choice === 'agree' && (")
+  assert.match(form, /<form ref=\{disagreeFormRef\} onSubmit=\{submitDisagree\}/)
+  assert.match(form, /What do you disagree with\? \(optional\)/, 'the reason is optional')
+  assert.match(form, /Record that I disagree/)
+  assert.ok(!/onSign/.test(form), 'recording a disagreement is not signing')
+  assert.match(src, /title="Record that you disagree\?"\s+confirmLabel="Record"/, 'one more "are you sure", because it cannot be changed afterwards')
+  assert.equal((src.match(/await onDisagree\(/g) || []).length, 1, 'recorded from exactly one place: after the confirmation')
+  assert.match(src, /async function recorded_\(\)[\s\S]*answer = await onDisagree\(clean\)/)
   assert.equal((src.match(/await onSign\(/g) || []).length, 1, 'a signature is sent from exactly one place: after the confirmation')
   assert.match(src, /async function confirmed\(\)[\s\S]*answer = await onSign\(clean\)/)
+  assert.ok(!/nothing has been saved/.test(src), 'the old words, which said nothing is saved, are gone')
+  // once recorded: a notice with the date and the reason, Disagree locked, Agree still possible
+  const notice = section(src, '{recorded && (', "{choice === 'disagree' && !recorded && (")
+  assert.match(notice, /You recorded that you disagree<\/strong> on \{signedOnLabel\(disagreement\.disagreedAt\)\}/)
+  assert.match(notice, /If you change your mind, tick Agree and sign\. Your earlier answer stays on record\./)
 })
 
 await ok('the details typed are written at the bottom of the Code like a signature: Full Name, ID Number, Phone Number, the department, and when', () => {
@@ -360,13 +370,15 @@ await ok('the reader is a proper dialog: Escape closes it, Tab stays inside, foc
   assert.match(src, /role="dialog" aria-modal="true" aria-label="Code of Conduct"/)
   assert.match(src, /function onKeyDown\(e\) \{\s+if \(e\.key === 'Escape'\) \{\s+e\.stopPropagation\(\); onClose\(\); return/)
   // the box: Escape closes only it, Tab goes round its two buttons, it opens on Cancel and the cursor returns to Submit when it goes
-  assert.match(src, /function confirmKeys\(e\) \{\s+if \(e\.key === 'Escape'\) \{ e\.stopPropagation\(\); cancelConfirm\(\); return \}/)
-  assert.match(src, /<div data-coc-confirm="true" ref=\{confirmRef\} onKeyDown=\{confirmKeys\}>/)
+  assert.match(src, /function confirmKeys\(e, cancel\) \{\s+if \(e\.key === 'Escape'\) \{ e\.stopPropagation\(\); cancel\(\); return \}/)
+  assert.match(src, /<div data-coc-confirm="true" ref=\{confirmRef\} onKeyDown=\{\(e\) => confirmKeys\(e, cancelConfirm\)\}>/)
+  assert.match(src, /<div data-coc-confirm="true" ref=\{confirmRef\} onKeyDown=\{\(e\) => confirmKeys\(e, cancelRecord\)\}>/, 'the box that records a disagreement is a dialog of its own in the same way')
   assert.match(src, /const cancelConfirm = \(\) => \{ setConfirm\(null\); setBackToSubmit\(\(n\) => n \+ 1\) \}/)
   assert.match(src, /confirmRef\.current\.querySelector\('button'\)/, 'the first button of the box is Cancel')
   assert.match(src, /setFailure\(answer\.message \|\| 'Your signature could not be saved\. Please try again\.'\); setBackToSubmit/, 'after a refusal the cursor returns to Submit')
-  // once signed, the cursor that was on the box's button is brought back inside the reader
-  assert.match(src, /if \(acceptance && root\.current && closeButton\.current && !root\.current\.contains\(document\.activeElement\)\) closeButton\.current\.focus\(\)/)
+  // once signed (or, from Update 55, once a disagreement is recorded), the cursor that was on the box's button is brought back inside the reader
+  assert.match(src, /const answered = Boolean\(acceptance \|\| disagreement\)/)
+  assert.match(src, /if \(answered && root\.current && closeButton\.current && !root\.current\.contains\(document\.activeElement\)\) closeButton\.current\.focus\(\)/)
   assert.match(src, /e\.shiftKey && document\.activeElement === first/)
   assert.match(src, /if \(before && before\.focus\) before\.focus\(\)/)
   assert.match(src, /document\.body\.classList\.add\('sns-coc-open'\)/)
@@ -380,11 +392,11 @@ await ok('a message such as "Code of Conduct signed." never covers the reader\'s
 
 await ok('a member who has not signed is told on their dashboard, until they have; an admin never is; nobody is told before it is known', () => {
   const member = read('src/components/MemberDashboard.jsx')
-  assert.match(member, /const conductPending = Boolean\(conduct && conduct\.loaded && !conduct\.error && conductState\(currentUser, conduct\.rows\) === 'unsigned'\)/)
+  assert.match(member, /const conductAnswerNow = conduct && conduct\.loaded && !conduct\.error \? conductAnswer\(currentUser, conduct\.rows, conduct\.disagreements \|\| \[\]\) : 'unknown'/)
   assert.match(member, /const openConduct = \(\) => setProfileRequest\(\{ tab: 'conduct', n: Date\.now\(\) \}\)/)
-  assert.match(member, /<ConductBanner state=\{conductPending \? 'unsigned' : 'signed'\} onOpen=\{openConduct\} \/>/)
+  assert.match(member, /<ConductBanner state=\{conductAnswerNow === 'unsigned' \|\| conductAnswerNow === 'disagreed' \? conductAnswerNow : 'signed'\} onOpen=\{openConduct\} \/>/)
   const src = read('src/components/CodeOfConduct.jsx')
-  assert.match(src, /export function ConductBanner\(\{ state, onOpen \}\) \{\s+if \(state !== 'unsigned'\) return null/)
+  assert.match(src, /export function ConductBanner\(\{ state, onOpen \}\) \{\s+if \(state === 'disagreed'\) \{[\s\S]*?\n  if \(state !== 'unsigned'\) return null/)
   assert.ok(!/ConductBanner/.test(read('src/components/AdminDashboard.jsx')), 'the admin dashboard has no notice')
   // it has style names of its own: the "please update your profile" notice is found by its name (by the screen's tests and by anything
   // that styles it), and this one must never be mistaken for it
@@ -399,11 +411,11 @@ await ok('a member who has not signed is told on their dashboard, until they hav
 
 await ok('an admin sees who has signed: a badge on every person and a count in the Staff list, and the signed copy on the person\'s page', () => {
   const team = read('src/components/TeamList.jsx')
-  assert.match(team, /\{conductKnown && <ConductBadge person=\{m\} acceptances=\{conductRows\} \/>\}/)
+  assert.match(team, /\{conductKnown && <ConductBadge person=\{m\} acceptances=\{conductRows\} disagreements=\{disagreeRows\} \/>\}/)
   assert.match(team, /Code of Conduct: <strong>\{signedInfo\.signed\} of \{signedInfo\.total\}<\/strong>/)
   assert.match(team, /Show only those who have not signed/)
   const detail = read('src/components/StaffDetail.jsx')
-  assert.match(detail, /\{conduct && <Section title="Code of Conduct"><ConductStatus person=\{member\} acceptances=\{conduct\.rows\} loaded=\{conduct\.loaded\} error=\{conduct\.error\} \/><\/Section>\}/)
+  assert.match(detail, /\{conduct && <Section title="Code of Conduct"><ConductStatus person=\{member\} acceptances=\{conduct\.rows\} disagreements=\{conduct\.disagreements \|\| \[\]\} loaded=\{conduct\.loaded\} error=\{conduct\.error\} \/><\/Section>\}/)
   const admin = read('src/components/AdminDashboard.jsx')
   assert.match(admin, /conduct=\{extras && extras\.conduct\}/)
 })

@@ -246,9 +246,9 @@ export function NavCard({ icon: Icon, label, description, onClick, badge }) {
         <div className="sns-nav-icon"><Icon size={19} /></div>
         {badge != null && badge > 0 && <span className="sns-badge sns-badge-overdue">{badge}</span>}
       </div>
-      <div>
-        <p style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.15rem' }}>{label}</p>
-        <p style={{ fontSize: '0.78rem', color: 'var(--ink-faint)' }}>{description}</p>
+      <div style={{ minWidth: 0, maxWidth: '100%' }}>
+        <p style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.15rem', overflowWrap: 'anywhere' }}>{label}</p>
+        <p style={{ fontSize: '0.78rem', color: 'var(--ink-faint)', overflowWrap: 'anywhere' }}>{description}</p>
       </div>
     </button>
   )

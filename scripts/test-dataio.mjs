@@ -39,6 +39,14 @@ const data = {
   code_of_conduct_acceptances: [
     { id: 1, user_id: S, code_version: '2026-12-11', full_name: 'Sam Sales Mwangi', id_number: '23456789', phone: '0712345678', department: 'sales', accepted_at: ts },
     { id: 2, user_id: T, code_version: '2026-12-11', full_name: 'Tim Tech Otieno', id_number: '34567890', phone: '0722000000', department: 'technical', accepted_at: ts }],
+  // Update 55: a recorded Disagree, and a warning letter (the words of the letter are one object; the second letter's person has been deleted)
+  code_of_conduct_disagreements: [
+    { id: 1, user_id: T, code_version: '2026-12-11', reason: 'Clause 4 is unclear', department: 'technical', disagreed_at: ts }],
+  warning_letters: [
+    { id: 1, member_id: T, ref_year: 2026, ref_no: 1, level: 1, nature: 'attendance', months: 6, letter_date: '2026-12-21', valid_until: '2027-06-20', template_version: '2026-12-21', member_name: 'Tim Tech Otieno', member_department: 'technical', member_number: 'SNS-014',
+      content: { delivery: 'email', job_title: 'Technician', first_name: 'Tim', att_not: ['notify', 'reason'] }, issued_by: A, issued_at: ts, viewed_at: null, withdrawn_at: null, withdrawn_by: null, withdraw_reason: null, emailed_at: ts, email_to: 'tim@example.com', email_error: null, email_attempts: 1 },
+    { id: 2, member_id: null, ref_year: 2026, ref_no: 2, level: 2, nature: 'misconduct', months: 12, letter_date: '2026-12-22', valid_until: '2027-12-21', template_version: '2026-12-21', member_name: 'Former Person', member_department: 'sales', member_number: null,
+      content: { delivery: 'hand', job_title: 'Sales Agent', first_name: 'Former' }, issued_by: A, issued_at: ts, viewed_at: ts, withdrawn_at: null, withdrawn_by: null, withdraw_reason: null, emailed_at: null, email_to: null, email_error: 'No email address', email_attempts: 1 }],
   non_working_days: [{ id: 1, day: '2026-10-20', name: 'Mashujaa Day', created_by: A, created_at: ts }],
   leave_requests: [{ id: 1, member_id: S, start_date: '2026-11-03', end_date: '2026-11-05', days: 3, leave_year: 2026, reason: 'Family', status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: S, no_notice: false },
     { id: 2, member_id: T, start_date: '2026-11-10', end_date: '2026-11-18', days: 8, leave_year: 2026, reason: null, status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: T, no_notice: false },
@@ -323,7 +331,27 @@ await ok('signed Codes of Conduct are never restored: not sent to the database, 
   assert.ok(!p.sheets.some((x) => x.sheet === 'Code of Conduct'))
   const d = fakeClient(); await core.runRestore({ parsed, users: users3, adminId: 'N-A', client: d, isDirector: true })
   assert.ok(!d.calls.includes('code_of_conduct_acceptances'))
-  assert.deepEqual(core.RESTORABLE.map((t) => t.table), core.TABLES.filter((t) => t.table !== 'code_of_conduct_acceptances').map((t) => t.table))
+  assert.deepEqual(core.RESTORABLE.map((t) => t.table), core.TABLES.filter((t) => !['code_of_conduct_acceptances', 'code_of_conduct_disagreements', 'warning_letters'].includes(t.table)).map((t) => t.table))
+})
+await ok('recorded Disagree answers and warning letters (Update 55) are in the file for safekeeping and are never restored', async () => {
+  assert.equal(core.TABLES.find((t) => t.table === 'code_of_conduct_disagreements').sheet, 'Code Disagreements')
+  assert.equal(core.TABLES.find((t) => t.table === 'warning_letters').sheet, 'Warning Letters')
+  for (const t of ['code_of_conduct_disagreements', 'warning_letters']) {
+    assert.equal(core.TABLES.find((x) => x.table === t).exportOnly, true, `${t} is export-only`)
+    assert.ok(!client.calls.includes(t) && !(t in report.tables), `${t} is not sent to the database on a restore`)
+    assert.ok(!core.RESTORABLE.some((x) => x.table === t))
+  }
+  assert.deepEqual(parsed.rows.code_of_conduct_disagreements.map((r) => [r.reason, r.department]), [['Clause 4 is unclear', 'technical']])
+  const ws = wb2.getWorksheet('Code Disagreements'); const head = []; ws.getRow(1).eachCell((c, i) => { head[i] = c.value })
+  assert.equal(ws.getRow(2).getCell(head.indexOf('(info) Staff member')).value, 'Tim Tech')
+  // a letter keeps its words (one column of plain text), and a letter whose person was deleted still names them
+  assert.equal(parsed.rows.warning_letters.length, 2)
+  assert.equal(JSON.parse(parsed.rows.warning_letters[0].content).first_name, 'Tim')
+  const lw = wb2.getWorksheet('Warning Letters'); const lh = []; lw.getRow(1).eachCell((c, i) => { lh[i] = c.value })
+  assert.equal(lw.getRow(2).getCell(lh.indexOf('(info) Staff member')).value, 'Tim Tech')
+  assert.equal(lw.getRow(3).getCell(lh.indexOf('(info) Staff member')).value, 'Former Person', 'a letter whose person is gone names them from the letter itself')
+  const about = []; wb2.getWorksheet('About this file').eachRow((row) => about.push(String(row.getCell(1).value || '')))
+  assert.ok(about.includes('Warning letters') && about.includes('Recorded Code of Conduct disagreements'))
 })
 await ok('an absence without notice survives the backup: the flag is in the Leave Requests sheet and goes back in with the row', async () => {
   assert.equal(parsed.rows.leave_requests[2].no_notice, true)

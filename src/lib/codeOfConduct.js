@@ -245,11 +245,46 @@ export function conductState(person, acceptances, version = CURRENT_CODE_VERSION
   return person.role === 'admin' ? 'none' : 'unsigned'
 }
 
-// { signed, unsigned: [people], total }: the members (the people the Code is asked of) and how many of them have signed.
-export function conductSummary(people, acceptances, version = CURRENT_CODE_VERSION) {
+// { signed, unsigned: [people], disagreed: [people], total }: the members (the people the Code is asked of) and how many of them have signed.
+// `disagreed` are the members who have not signed and have recorded that they disagree (Update 55); they are also in `unsigned`.
+export function conductSummary(people, acceptances, version = CURRENT_CODE_VERSION, disagreements = []) {
   const members = (people || []).filter((p) => p.role !== 'admin')
   const unsigned = members.filter((p) => !signedCopy(acceptances, p.id, version))
-  return { signed: members.length - unsigned.length, unsigned, total: members.length }
+  const disagreed = unsigned.filter((p) => disagreementFor(disagreements, p.id, version))
+  return { signed: members.length - unsigned.length, unsigned, disagreed, total: members.length }
+}
+
+// ---- "Disagree" is recorded (Update 55) ---------------------------------------------------------------------------------------
+// Ticking Disagree and recording it saves the answer, the department and the moment (the database writes those two), with an optional
+// short reason. Nobody can change or remove it afterwards; the person can still change their mind and sign, and then both are kept.
+export const DISAGREE_REASON_MAX = 500
+
+// The recorded Disagree answer a person has for a version (the current one unless said otherwise), or null.
+export function disagreementFor(disagreements, userId, version = CURRENT_CODE_VERSION) {
+  return (disagreements || []).find((d) => d.userId === userId && d.codeVersion === version) || null
+}
+
+// 'signed' | 'disagreed' | 'unsigned' | 'none': what the person has answered. Signing wins (someone who disagreed and then signed is "signed");
+// an admin who has answered neither way is "none" (nothing is asked of an admin).
+export function conductAnswer(person, acceptances, disagreements = [], version = CURRENT_CODE_VERSION) {
+  const state = conductState(person, acceptances, version)
+  if (state === 'signed') return 'signed'
+  if (person && disagreementFor(disagreements, person.id, version)) return 'disagreed'
+  return state
+}
+
+// The reason as it is saved: one tidy line (spaces round it taken off, runs of spaces, tabs and line breaks inside it made one space).
+export const cleanReason = (text) => collapse(text)
+
+// How many letters the saved reason has, counted the way the database counts them (a picture or emoji is one letter, not two).
+export const reasonLength = (text) => Array.from(cleanReason(text)).length
+
+// { ok, error, clean }: the reason is optional, at most DISAGREE_REASON_MAX letters.
+export function validateReason(text) {
+  const clean = cleanReason(text)
+  const length = Array.from(clean).length
+  if (length > DISAGREE_REASON_MAX) return { ok: false, error: `The reason is too long (${DISAGREE_REASON_MAX} letters at most; it is ${length}).`, clean }
+  return { ok: true, error: '', clean }
 }
 
 // "14 Dec 2026, 12:45 PM" in Kenya time, whatever the device's own time zone is
@@ -270,5 +305,19 @@ export function conductErrorMessage(error, fallback = 'Your signature could not 
   if (error.code === '42501' || /row-level security|permission denied/i.test(text)) return 'You can only sign the Code of Conduct for yourself.'
   return fallback
 }
+export const CONDUCT_DISAGREE_NEEDS_UPDATE = 'This needs update 55 in the database: run supabase/update-55-migration.sql first.'
+export function disagreeErrorMessage(error, fallback = 'Your answer could not be saved. Please try again.') {
+  if (!error) return ''
+  const text = String(error.message || '')
+  if (error.code === '23505' || /coc_disagreement_once|duplicate key/i.test(text)) return 'You have already recorded your answer to this Code of Conduct.'
+  if (/already signed/i.test(text)) return 'You have already signed this Code of Conduct.'
+  if (/only record your own answer/i.test(text)) return 'You can only record your own answer to the Code of Conduct.'
+  if (/cannot be changed or removed/i.test(text)) return 'A recorded answer cannot be changed or removed.'
+  if (/500 letters/i.test(text) || error.code === '23514' || /coc_disagreement_reason|violates check constraint/i.test(text)) return `Please keep the reason to ${DISAGREE_REASON_MAX} letters or fewer.`
+  if (error.code === 'PGRST205' || error.code === '42P01' || /code_of_conduct_disagreements/i.test(text) && /schema cache|does not exist|relation/i.test(text)) return CONDUCT_DISAGREE_NEEDS_UPDATE
+  if (error.code === '42501' || /row-level security|permission denied/i.test(text)) return 'You can only record your own answer to the Code of Conduct.'
+  return fallback
+}
+
 // Why the signed copies could not be read (the update is missing, or anything else)
 export const conductLoadMessage = (error) => conductErrorMessage(error, 'The Code of Conduct could not be loaded. Check the connection and try again.')
