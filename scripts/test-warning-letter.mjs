@@ -3,7 +3,8 @@
 //      for every option (A, B, C) and every kind of concern, with the Director's words filled in where the template has curly braces
 //   2. what the form accepts (every field, its limit, the dates, the ticks, the characters the printed letter can draw)
 //   3. a member's standing (green, 1st / 2nd yellow, 3rd red = dismissal), the 6 / 12 months, withdrawn letters
-//   4. the page: one A4 page for every letter, even the longest the form allows, letterhead and watermark, nothing outside the margins
+//   4. the pages (Update 56): the new letterhead on every page, as many A4 pages as the words need, the text 12 points and made smaller (never below
+//      10 points) only when that saves a page, a paper that would need more than MAX_PAGES pages even at 10 points refused, nothing outside the margins
 //   5. the PDF file, the preview with {curly braces}, the file name, the words shown for each database refusal
 //   6. the SQL that gives the real database the same rules (compared with the numbers in the app), and how the app is wired
 // The same rules are also run against a real PostgreSQL by the maintainer's database tests (the form and the database must agree on thousands
@@ -12,12 +13,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
-  A_BASIS, ATT_NOT, COMMON_OPTIONAL, COMMON_REQUIRED, DAYS_RANGE, DELIVERY, EXTRA_PRINTABLE, INS_HOW, LEVELS, LEVEL_NAME, LEVEL_SHORT, LEVEL_WORD, LIMITS, LETTER_NEEDS_UPDATE,
+  A_BASIS, ATT_NOT, COMMON_OPTIONAL, COMMON_REQUIRED, DAYS_RANGE, DELIVERY, EXTRA_PRINTABLE, INS_HOW, JOB_TITLES, JOB_TITLE_OTHER, LEVELS, LEVEL_NAME, LEVEL_SHORT, LEVEL_WORD, LIMITS, LETTER_NEEDS_UPDATE,
   MONTHS_CHOICES, NATURES, NATURE_LABEL, OPTION_LETTER, R_FINDING, REF_PREFIX, SIGNATORY, STATUS, SUPPORT,
-  addDays, addMonthsClamped, composeLetter, fieldName, firstNameOf, formatRef, isPrintable, joinWith, letterErrorMessage, lettersOf, longDate, nextLevel,
+  addDays, addMonthsClamped, composeLetter, fieldName, firstNameOf, formatRef, isPrintable, jobTitleChoice, joinWith, letterErrorMessage, listedJobTitle, lettersOf, longDate, nextLevel,
   normalizeContent, requiredFields, standingFor, startingDraft, tidy, unopenedLetters, validateLetter, validUntil, warningLevel,
 } from '../src/lib/warningLetter.js'
-import { COMFORT, MARGIN, PAGE, SMALLEST, layoutLetter, fitLetter } from '../src/lib/letterLayout.js'
+import { BIGGEST, MARGIN, MAX_PAGES, PAGE, SMALLEST, describeLayout, fitDocument, layoutDocument } from '../src/lib/letterLayout.js'
+import { CONTENT_W, FRAME, furniture } from '../src/lib/letterhead.js'
 import { buildLetterFile, prepareLetter } from '../src/lib/letterFile.js'
 import { mapWarningLetter, warningLetterToDbFields } from '../src/lib/mappers.js'
 import { COMPANY } from '../src/lib/codeOfConduct.js'
@@ -57,7 +59,6 @@ const fill = (template, values) => template.replace(/\{([^}]+)\}/g, (m, k) => { 
 // ======================================================================================================================
 // Copied word for word from the template. {name} is where the template has [square brackets] for the Director's words.
 const TEMPLATE = {
-  address: 'Ukunda Diani, Kwale County, Kenya | {phone} | {email}',
   ref: 'SNS/HR/WL/{year}/{no}',
   confidential: 'PRIVATE AND CONFIDENTIAL',
   salutation: 'Dear {first},',
@@ -104,8 +105,8 @@ const underscores = (s) => s.replace(/_+/g, '___')
 
 await ok('the top of the letter: letterhead line, reference, date, confidentiality, how it is delivered, who it is for, greeting, the RE: line', () => {
   const m = compose(2, 'misconduct')
-  assert.equal(m.address, fill(TEMPLATE.address, { phone: COMPANY.phones[0], email: COMPANY.email }))
-  assert.equal(m.address, 'Ukunda Diani, Kwale County, Kenya | 0119 995 491 | swahilinet25@gmail.com')
+  // Update 56: the company's address, phones and e-mail are the letterhead's now (drawn on every page by letterhead.js), no longer a line of the letter
+  assert.ok(!('address' in m) && !('footer' in m), 'the letter itself carries no address line or footer')
   assert.equal(m.ref, fill(TEMPLATE.ref, { year: '2026', no: '007' }))
   assert.equal(m.date, '21 December 2026')
   assert.equal(m.confidential, TEMPLATE.confidential)
@@ -538,84 +539,286 @@ await ok('the form starts with what is known: the first name, the job title, "No
   assert.equal(joinWith([]), '')
 })
 
+// ---- the job title (Update 56): chosen from a list, with Other and a box to type the title ------------------------------------------------------------------
+await ok('the job title is chosen from a list: the four titles of the company, then Other, which brings a box to type the title in', () => {
+  assert.deepEqual(JOB_TITLES, ['ICT Support & Network Officer', 'Office Administrator / Secretary', 'Fiber Technician', 'Sales & Marketing Representative'])
+  assert.equal(JOB_TITLE_OTHER, 'Other')
+  assert.equal(listedJobTitle('Fiber Technician'), 'Fiber Technician')
+  assert.equal(listedJobTitle('  fiber   technician '), 'Fiber Technician', 'a listed title is found whatever its capitals and spaces, and comes back written the list\'s way')
+  assert.equal(listedJobTitle('Network Technician'), '', 'a title that is not on the list is not a listed one')
+  assert.equal(listedJobTitle(''), '')
+  assert.equal(jobTitleChoice('Sales & Marketing Representative'), 'Sales & Marketing Representative')
+  assert.equal(jobTitleChoice('Network Technician'), 'Other', 'a title that is not listed is shown under Other, with its words in the box')
+  assert.equal(jobTitleChoice(''), '', 'nothing chosen yet')
+  assert.equal(jobTitleChoice('   '), '')
+  assert.equal(jobTitleChoice(null), '')
+})
+
+await ok('"Other" is a choice and not a title: the word itself is refused with a plain message, every listed title and any typed title is accepted', () => {
+  for (const word of ['Other', 'other', ' OTHER ']) {
+    const errors = errorsOf(1, 'attendance', { job_title: word })
+    assert.ok(errors.job_title && /Type the job title itself/.test(errors.job_title), `"${word}": ${errors.job_title}`)
+  }
+  for (const title of [...JOB_TITLES, 'Site Surveyor', 'Other duties officer']) assert.ok(!('job_title' in errorsOf(1, 'attendance', { job_title: title })), title)
+  assert.ok(errorsOf(1, 'attendance', { job_title: '' }).job_title, 'a letter still needs a job title')
+})
+
+await ok('the form starts on the title of the profile: written the list\'s way when it is on the list, as it is otherwise (shown under Other)', () => {
+  const titleFor = (title) => startingDraft({ member: { id: 'x', fullName: 'Amina Said', title, department: 'technical' }, letters: [], today: TODAY }).content.job_title
+  assert.equal(titleFor('fiber technician'), 'Fiber Technician')
+  assert.equal(titleFor('ICT Support & Network Officer'), 'ICT Support & Network Officer')
+  assert.equal(titleFor('Network Technician'), 'Network Technician')
+  assert.equal(titleFor(''), '')
+})
+
+await ok('the form: a drop-down of the four titles and Other, and the box for the title appears for Other; the letter gets one job title either way', () => {
+  const form = read('src/components/WarningLetterForm.jsx')
+  assert.ok(/<select[\s\S]{0,400}?data-wl-job-title="true"/.test(form), 'a drop-down')
+  assert.ok(/JOB_TITLES\.map\(\(t\) => <option key=\{t\} value=\{t\}>\{t\}<\/option>\)/.test(form), 'one option for each listed title, in the list\'s order')
+  assert.ok(/<option value=\{JOB_TITLE_OTHER\}>Other \(type the job title\)<\/option>/.test(form), 'then Other')
+  assert.ok(/data-wl-job-title-other="true"/.test(form), 'the box for the title')
+  assert.ok(/set\('job_title', choice === '' \? '' : choice === JOB_TITLE_OTHER \? otherTitle\.current : choice\)/.test(form), 'the letter gets the chosen title, or the typed one for Other')
+  assert.equal(JOB_TITLES.length + 1, 5, 'five choices in all')
+})
+
 // ======================================================================================================================
-// 5. the page: one A4 page, letterhead and watermark
+// 5. the pages: the new letterhead, as many A4 pages as the words need, text from 12 down to 10 points
 // ======================================================================================================================
 const worst = (fillWith, level, nature) => {
   const content = {}
   for (const [key, max] of Object.entries(LIMITS)) content[key] = fillWith(max)
   return checked(letterOf(level, nature, {}, content))
 }
-const itemsOf = (layout) => layout.items
+const furnitureOf = (lay, page) => new Set(furniture(page.number, lay.pageCount).map((i) => JSON.stringify(i)))
+// what the letter itself puts on a page: everything drawn that is not the letterhead (the pictures, the rules and the contact details of every page)
+const wordsOf = (lay, page) => { const head = furnitureOf(lay, page); return page.items.filter((i) => !head.has(JSON.stringify(i))) }
+const texts = (items) => items.filter((i) => i.kind === 'text')
+const fitLetter = (letter) => fitDocument(composeLetter(letter))
+const ordinary = (max) => ('Network ').repeat(Math.ceil(max / 8)).slice(0, max).trim()
 
-await ok('every kind of letter, filled in normally, fits one A4 page at a comfortable size (8 points or more)', () => {
+await ok('no page limit: every kind of letter, filled in normally, is set at the largest text (12 points) on the fewest pages the words can take', () => {
+  let longest = 0
   for (const [level, nature] of ALL) {
-    const lay = fitLetter(composeLetter(checked(letterOf(level, nature))))
+    const model = composeLetter(checked(letterOf(level, nature)))
+    const lay = fitDocument(model)
     assert.ok(lay.fits, `${level} ${nature}`)
-    assert.ok(lay.comfortable && lay.size >= COMFORT, `${level} ${nature}: ${lay.size}pt`)
-    assert.ok(lay.size <= 10)
+    assert.ok(lay.size >= SMALLEST && lay.size <= BIGGEST, `${level} ${nature}: ${lay.size} pt`)
+    assert.equal(lay.pageCount, lay.fewest, `${level} ${nature}: no more pages than the smallest text would need`)
+    assert.equal(lay.fewest, layoutDocument(model, SMALLEST).pageCount)
+    // as big as it can be: a quarter of a point bigger would cost a page
+    if (lay.size < BIGGEST) assert.ok(layoutDocument(model, lay.size + 0.25).pageCount > lay.fewest, `${level} ${nature}: ${lay.size} pt is the biggest that does not cost a page`)
+    else assert.equal(lay.shrunk, false)
+    assert.equal(lay.pages.length, lay.pageCount)
+    longest = Math.max(longest, lay.pageCount)
   }
+  assert.ok(longest >= 2, 'a full warning letter takes more than one page, and that is allowed')
+  assert.ok(longest <= MAX_PAGES)
 })
 
-await ok('even a letter with every line at the longest the form allows still fits ONE page, at 6 points or more, with nothing past the margins (words, long words, wide letters)', () => {
+await ok('every word of a letter is one size, from 12 points down to 10 and never outside; nothing is past the side margins or out of the part of the page between the header and the footer', () => {
   const fills = {
     'words of W': (max) => ('WWWWWWWW '.repeat(Math.ceil(max / 9))).slice(0, max).trim(),
     'one long word of W': (max) => 'W'.repeat(max),
     'one long word of @': (max) => '@'.repeat(max),
-    'ordinary words': (max) => ('Network ').repeat(Math.ceil(max / 8)).slice(0, max).trim(),
+    'ordinary words': ordinary,
     'euro signs': (max) => '\u20ac'.repeat(max),
   }
   for (const [name, fillWith] of Object.entries(fills)) for (const [level, nature] of ALL) {
-    const lay = fitLetter(composeLetter(worst(fillWith, level, nature)))
-    assert.ok(lay.fits, `${name} ${level} ${nature} fits`)
-    assert.ok(lay.size >= SMALLEST, `${name} ${level} ${nature}: ${lay.size}pt`)
-    assert.ok(lay.bottom <= lay.limit + 1e-6)
-    for (const it of itemsOf(lay)) if (it.kind === 'text') {
-      assert.ok(it.x >= MARGIN.left - 0.01 && it.x + it.w <= PAGE.w - MARGIN.right + 0.01, `${name} ${level} ${nature}: "${it.text.slice(0, 24)}" is inside the side margins`)
+    const lay = fitLetter(worst(fillWith, level, nature))
+    const label = `${name} ${level} ${nature}`
+    assert.equal(lay.fits, lay.fewest <= MAX_PAGES, `${label}: fits exactly when it needs no more than ${MAX_PAGES} pages at the smallest text`)
+    assert.ok(lay.size >= SMALLEST && lay.size <= BIGGEST, `${label}: ${lay.size} pt`)
+    for (const page of lay.pages) {
+      const frame = page.number === 1 ? FRAME.first : FRAME.next
+      for (const it of wordsOf(lay, page)) {
+        if (it.kind === 'text') {
+          assert.ok(Math.abs(it.size - lay.size) < 0.01, `${label}: "${it.text.slice(0, 24)}" is ${it.size} pt and the letter is ${lay.size} pt`)
+          assert.ok(it.x >= MARGIN.left - 0.01 && it.x + it.w <= PAGE.w - MARGIN.right + 0.01, `${label}: "${it.text.slice(0, 24)}" is inside the side margins`)
+          assert.ok(it.y >= PAGE.h - frame.bottom - 0.01 && it.y <= PAGE.h - frame.top + 0.01, `${label}: "${it.text.slice(0, 24)}" is between the header and the footer`)
+        } else if (it.kind === 'line') {
+          for (const y of [it.y1, it.y2]) assert.ok(y >= PAGE.h - frame.bottom - 0.02 && y <= PAGE.h - frame.top + 0.02, `${label}: a rule is between the header and the footer`)
+          for (const x of [it.x1, it.x2]) assert.ok(x >= MARGIN.left - 0.01 && x <= PAGE.w - MARGIN.right + 0.01, `${label}: a rule is inside the side margins`)
+        }
+      }
     }
   }
 })
 
-await ok('the text is as big as it can be: a short letter is set larger than a long one, never above 10 points', () => {
-  const short = fitLetter(composeLetter(checked(letterOf(1, 'attendance', {}, { e2: '', e3: '', d_explanation: 'None given.', d_witnesses: 'Register', d_place: 'Office' }))))
-  const long = fitLetter(composeLetter(worst((max) => ('Network ').repeat(Math.ceil(max / 8)).slice(0, max).trim(), 3, 'performance')))
-  assert.ok(short.size > long.size, `${short.size} > ${long.size}`)
-  assert.ok(short.size <= 10)
-  assert.ok(layoutLetter(composeLetter(checked(letterOf(1, 'attendance'))), 9).size === 9)
+await ok('the text is as big as it can be: a short letter is 12 points, a very long one is smaller only when that saves a page, and a size can be asked for', () => {
+  const short = fitLetter(checked(letterOf(1, 'attendance', {}, { e2: '', e3: '', d_explanation: 'None given.', d_witnesses: 'Register', d_place: 'Office' })))
+  assert.equal(short.size, BIGGEST)
+  assert.equal(short.shrunk, false)
+  const long = fitLetter(worst(ordinary, 3, 'performance'))
+  assert.ok(long.size < BIGGEST && long.size >= SMALLEST, `${long.size} pt`)
+  assert.equal(long.shrunk, true)
+  assert.ok(long.size < short.size)
+  assert.equal(layoutDocument(composeLetter(checked(letterOf(1, 'attendance'))), 11).size, 11)
+  assert.equal(describeLayout({ pageCount: 1, size: 12 }), '1 page, text 12 pt')
+  assert.equal(describeLayout({ pageCount: 3, size: 10.75 }), '3 pages, text 10.75 pt')
+  assert.deepEqual([BIGGEST, SMALLEST], [12, 10], 'never above 12 points, never below 10')
 })
 
-await ok('the page has the Swahili Net letterhead (logo and the address line with a rule) and the watermark in the middle of the page, drawn first so the words are above it', () => {
-  const lay = fitLetter(composeLetter(checked(letterOf(1, 'attendance'))))
-  const images = lay.items.filter((i) => i.kind === 'image')
-  assert.deepEqual(images.map((i) => i.id).sort(), ['logo', 'watermark'])
-  const wm = images.find((i) => i.id === 'watermark')
-  assert.equal(lay.items[0].id, 'watermark', 'the watermark is drawn before anything else')
-  assert.ok(Math.abs(wm.x + wm.w / 2 - PAGE.w / 2) < 0.5 && Math.abs(wm.y + wm.h / 2 - PAGE.h / 2) < 0.5, 'the middle of the page')
-  assert.ok(Math.abs(wm.w - 322.5) < 0.01 && Math.abs(wm.h - 132.75) < 0.01, 'the template\'s 113.8 x 46.8 mm')
-  const logo = images.find((i) => i.id === 'logo')
-  assert.ok(logo.x >= MARGIN.left - 0.01 && logo.y >= 0 && logo.y + logo.h <= PAGE.h, 'the logo is on the page')
-  const textItems = lay.items.filter((i) => i.kind === 'text')
-  assert.ok(textItems.some((t) => t.text === 'Ukunda Diani, Kwale County, Kenya | 0119 995 491 | swahilinet25@gmail.com'), 'the address line')
-  assert.ok(lay.items.some((i) => i.kind === 'line' && Math.abs(i.x1 - MARGIN.left) < 0.01 && Math.abs(i.x2 - (PAGE.w - MARGIN.right)) < 0.01), 'a rule across the page under the address')
-  assert.ok(textItems.some((t) => /Private and Confidential \| Page 1$/.test(t.text) || /Page 1$/.test(t.text)), 'the footer')
-  assert.ok(textItems.some((t) => /^Issued electronically/.test(t.text)), 'the note that it was issued through the portal')
+// a paper of lines, as long as asked: for the limits of the page count (a real letter is far shorter than the limit)
+const paperOf = (count) => ({ ref: 'SNS/TEST/2026/001', date: '22 December 2026', title: 'A LONG PAPER', signName: 'Florian Musau', signTitle: 'Managing Director, Swahili Net Solution', fileName: 'long.pdf',
+  sections: [{ heading: '', blocks: [{ type: 'lines', lines: Array.from({ length: count }, (_, i) => `Line ${i + 1} of a paper that goes on and on about the work of the company`) }] }] })
+
+await ok('a paper that would need more than the most pages even at the smallest text (10 points) is refused; one that just fits is accepted', () => {
+  let lastFit = 0
+  for (let n = 50; n < 900; n += 1) {
+    const pages = layoutDocument(paperOf(n), SMALLEST).pageCount
+    if (pages <= MAX_PAGES) lastFit = n; else break
+  }
+  assert.ok(lastFit > 100 && lastFit < 800, `${lastFit} lines are the most that go on ${MAX_PAGES} pages`)
+  const inside = fitDocument(paperOf(lastFit))
+  assert.equal(inside.fits, true)
+  assert.equal(inside.pageCount, MAX_PAGES)
+  assert.ok(inside.size <= BIGGEST && inside.size >= SMALLEST)
+  const outside = fitDocument(paperOf(lastFit + 1))
+  assert.equal(outside.fits, false, 'one line more and it is refused')
+  assert.equal(outside.fewest, layoutDocument(paperOf(lastFit + 1), SMALLEST).pageCount, 'it is judged by the pages it needs at the smallest text')
+  assert.ok(outside.fewest > MAX_PAGES)
+  assert.equal(outside.pageCount, outside.fewest, 'and it is shown on the fewest pages')
 })
 
-await ok('the sign-off and the employee\'s acknowledgement of receipt are on the page, in a panel, below the eight sections', () => {
-  const lay = fitLetter(composeLetter(checked(letterOf(1, 'attendance'))))
-  const at = (re) => lay.items.find((i) => i.kind === 'text' && re.test(i.text))
-  const ack = at(/^Employee acknowledgement of receipt/)
-  const sincerely = at(/^Yours sincerely/)
-  const eighth = at(/^8\. Acknowledgement/)
-  assert.ok(ack && sincerely && eighth)
-  assert.ok(sincerely.y < eighth.y && ack.y < eighth.y, 'both come after heading 8 (the page counts upwards from the bottom)')
-  assert.ok(at(/^Florian Musau/) && at(/^Managing Director, Swahili Net Solution/) && at(/^cc: Personnel file/))
-  assert.ok(lay.items.some((i) => i.kind === 'rect' || i.kind === 'line'), 'the panel and the table lines are drawn')
+await ok('the page has the new letterhead: the logo, the contact details and two rules on the first page, the name and "Page 2 of 3" on the next, and the faint logo behind every page, drawn first', () => {
+  const first = furniture(1, 3), next = furniture(2, 3)
+  for (const items of [first, next]) {
+    assert.equal(items[0].kind, 'image')
+    assert.equal(items[0].id, 'watermark', 'the faint logo is drawn before anything else, so the words are above it')
+    const wm = items[0]
+    assert.ok(Math.abs(wm.x + wm.w / 2 - PAGE.w / 2) < 0.5 && Math.abs(wm.y + wm.h / 2 - PAGE.h / 2) < 0.5, 'in the middle of the page')
+    assert.ok(Math.abs(wm.w / wm.h - 420 / 171) < 0.01, 'the picture keeps its shape')
+  }
+  const ids = (items) => items.filter((i) => i.kind === 'image').map((i) => i.id)
+  assert.deepEqual(ids(first), ['watermark', 'logo', 'globe'])
+  assert.deepEqual(ids(next), ['watermark', 'globe', 'globe'], 'the small globe in the header and the one beside the tagline in the footer')
+  const said = (items) => texts(items).map((t) => t.text)
+  for (const word of ['Location:', COMPANY.location, 'Email:', COMPANY.email, 'Contact:', COMPANY.phones[0], COMPANY.phones[1], 'Website:', COMPANY.website, COMPANY.tagline.blue + ' ', COMPANY.tagline.orange]) assert.ok(said(first).includes(word), `the first page says "${word}"`)
+  assert.ok(!said(first).some((t) => /^Page \d/.test(t)), 'the first page carries no page number')
+  for (const word of ['SWAHILI NET ', 'SOLUTION', 'Page 2 of 3', COMPANY.footerLine]) assert.ok(said(next).includes(word), `the next pages say "${word}"`)
+  assert.ok(!said(next).includes('Location:'), 'the contact details are on the first page only')
+  assert.equal(furniture(3, 3).filter((i) => i.kind === 'text').some((t) => t.text === 'Page 3 of 3'), true)
+  const rules = (items) => items.filter((i) => i.kind === 'line' && Math.abs(i.y1 - i.y2) < 1e-9)
+  assert.ok(rules(first).length >= 5 && rules(next).length >= 4, 'the blue and orange rules')
+  for (const items of [first, next]) for (const it of items) {
+    if (it.kind === 'text') assert.ok(it.x >= 0 && it.x + it.w <= PAGE.w && it.y > 0 && it.y < PAGE.h, `"${it.text}" is on the page`)
+    if (it.kind === 'image') assert.ok(it.x >= 0 && it.x + it.w <= PAGE.w + 0.01 && it.y >= 0 && it.y + it.h <= PAGE.h + 0.01, `${it.id} is on the page`)
+  }
+  assert.ok(CONTENT_W > 480 && CONTENT_W < 490, 'the words run in the letterhead\'s 2 cm margins')
+  assert.ok(FRAME.first.top > 144.35 && FRAME.first.bottom < 774.55, 'the words stay between the rules of the first page')
+  assert.ok(FRAME.next.top > 48.65 && FRAME.next.bottom < 761.85, 'and between the rules of the next pages')
 })
 
-await ok('the layout is deterministic: the same letter gives the same page', () => {
-  const a = JSON.stringify(fitLetter(composeLetter(checked(letterOf(2, 'misconduct')))))
-  const b = JSON.stringify(fitLetter(composeLetter(checked(letterOf(2, 'misconduct')))))
+await ok('the first page of a letter has the letterhead and the second page "Page 2 of N", on the pages the layout made', () => {
+  const lay = fitLetter(checked(letterOf(1, 'attendance')))
+  assert.ok(lay.pageCount >= 2)
+  const said = (page) => texts(page.items).map((t) => t.text)
+  assert.ok(said(lay.pages[0]).includes('Website:') && said(lay.pages[0]).includes('Always Connected.'))
+  lay.pages.slice(1).forEach((page, i) => assert.ok(said(page).includes(`Page ${i + 2} of ${lay.pageCount}`), `page ${i + 2}`))
+  assert.deepEqual(lay.pages.map((p) => p.number), lay.pages.map((_, i) => i + 1))
+})
+
+await ok('the sign-off and the employee\'s acknowledgement of receipt come after heading 8, together on the last page with some of the words before them', () => {
+  const cases = [...ALL.map(([l, n]) => checked(letterOf(l, n))), ...ALL.map(([l, n]) => worst(ordinary, l, n))]
+  for (const letter of cases) {
+    const lay = fitLetter(letter)
+    const find = (re) => { for (const page of lay.pages) { const hit = texts(wordsOf(lay, page)).find((t) => re.test(t.text)); if (hit) return { page: page.number, y: hit.y, hit } } return null }
+    const eighth = find(/^8\. Acknowledgement/), sincerely = find(/^Yours sincerely/), ack = find(/^Employee acknowledgement of receipt/), cc = find(/^cc: Personnel file/), issued = find(/^Issued electronically/)
+    assert.ok(eighth && sincerely && ack && cc && issued)
+    const after = (a, b) => a.page > b.page || (a.page === b.page && a.y < b.y)
+    assert.ok(after(sincerely, eighth) && after(ack, eighth), 'both come after heading 8')
+    assert.equal(sincerely.page, lay.pageCount, 'the sign-off is on the last page')
+    assert.equal(ack.page, sincerely.page, 'the acknowledgement is beside the sign-off')
+    assert.equal(issued.page, sincerely.page)
+    const lastPage = lay.pages[lay.pages.length - 1]
+    const above = texts(wordsOf(lay, lastPage)).filter((t) => t.y > sincerely.y + 0.5 && t.x <= MARGIN.left + 0.01 && !/^Yours sincerely|^Employee/.test(t.text))
+    if (lay.pageCount > 1) assert.ok(above.length >= 1, 'a signature never stands alone on a page: some of the words before it come with it')
+    const below = texts(wordsOf(lay, lastPage)).filter((t) => t.y < sincerely.y - 0.5 && t.x <= MARGIN.left + 0.01)
+    assert.ok(below.some((t) => t.font === 'bold'), 'the name of the person who signs, in bold, under the space to sign')
+    assert.ok(below.length >= 2, 'and under it the job title')
+    assert.ok(lastPage.items.some((i) => i.kind === 'line'), 'the panel is drawn')
+  }
+})
+
+await ok('a table that goes over a page break gets its heading row again at the top of the next page; a heading and its first lines are never left at the bottom of a page alone', () => {
+  const model = { ref: 'SNS/TEST/2026/001', date: '22 December 2026', title: 'A TABLE', signName: 'A', signTitle: 'B', fileName: 'table.pdf',
+    sections: [{ heading: '3. Details', blocks: [{ type: 'table', head: ['Item', 'Detail'], rows: Array.from({ length: 70 }, (_, i) => [`Row ${i + 1}`, 'Something about this row']) }] }] }
+  const lay = layoutDocument(model, 12)
+  assert.ok(lay.pageCount >= 3)
+  let withRows = 0
+  for (const page of lay.pages) {
+    const words = texts(wordsOf(lay, page))
+    if (!words.some((t) => /^Row \d+$/.test(t.text))) continue
+    withRows++
+    assert.ok(words.some((t) => t.text === 'Item' && t.font === 'bold'), `page ${page.number} starts the table again with its heading row`)
+    const heading = words.find((t) => t.text === 'Item')
+    const firstRow = words.filter((t) => /^Row \d+$/.test(t.text)).sort((a, b) => b.y - a.y)[0]
+    assert.ok(heading.y > firstRow.y, 'the heading row is above the rows')
+  }
+  assert.ok(withRows >= 3)
+  // the heading "3. Details" is on the page with the heading row and its first rows
+  const h = lay.pages.find((p) => texts(p.items).some((t) => t.text === '3. Details'))
+  assert.ok(texts(wordsOf(lay, h)).filter((t) => /^Row \d+$/.test(t.text)).length >= 2, 'the heading has rows under it')
+})
+
+await ok('no single line of a paragraph is left alone at the bottom or at the top of a page, and a heading is never the last thing on a page, wherever the page break falls', () => {
+  const paragraph = Array.from({ length: 110 }, () => 'alpha').join(' ')                 // six lines at 12 points
+  const paper = (fillers, heading) => ({ ref: 'SNS/TEST/2026/001', date: '22 December 2026', title: 'A PAPER', signName: 'A', signTitle: 'B', fileName: 'p.pdf',
+    sections: [{ heading: '', blocks: [{ type: 'lines', lines: Array.from({ length: fillers }, (_, i) => `Filler line ${i + 1}`) }] }, { heading, blocks: [{ type: 'p', runs: [{ text: paragraph }] }] }] })
+  let split = 0, headed = 0
+  for (let k = 0; k <= 70; k++) {
+    // a paragraph: whichever way the page break falls, a page gets none of its lines or at least two
+    const lay = layoutDocument(paper(k, ''), 12)
+    const counts = lay.pages.map((page) => texts(wordsOf(lay, page)).filter((t) => t.text.includes('alpha')).length)
+    const total = counts.reduce((a, b) => a + b, 0)
+    assert.ok(total >= 5, 'the paragraph is there')
+    const used = counts.filter((c) => c > 0)
+    if (used.length > 1) { split++; for (const c of used) assert.ok(c >= 2, `${k} filler lines: the paragraph breaks ${counts.join(' + ')}`) }
+    // a heading: the page that has it has some of the words under it
+    const lay2 = layoutDocument(paper(k, '3. Details'), 12)
+    for (const page of lay2.pages) {
+      const words = texts(wordsOf(lay2, page))
+      const heading = words.find((t) => t.text === '3. Details')
+      if (!heading) continue
+      headed++
+      assert.ok(words.some((t) => t.text.includes('alpha') && t.y < heading.y), `${k} filler lines: the heading has words under it on its page`)
+    }
+  }
+  assert.ok(split >= 3, `the page break fell inside the paragraph for ${split} of the 71 lengths`)
+  assert.equal(headed, 71)
+})
+
+await ok('a signature never stands alone on a page: however many lines come before it, the page that has it has some of the words above it', () => {
+  const variants = [
+    ['a short sign-off', {}],
+    ['with a closing line', { closing: 'Yours sincerely,' }],
+    ['with a closing line and a copy line', { closing: 'Yours sincerely,', cc: 'cc: Personnel file' }],
+    ['with an issued line', { closing: 'Yours sincerely,', issued: 'Issued on 22 December 2026' }],
+    ['with the acknowledgement of receipt beside it', { closing: 'Yours sincerely,', ack: { heading: 'Employee acknowledgement of receipt', paragraphs: [[{ text: 'I confirm that I have received and read this letter and that its contents have been explained to me.' }], [{ text: 'Signature: ____________  Date: ____________' }]] } }],
+  ]
+  let alone = 0, pageBreaks = 0
+  for (const [name, extra] of variants) {
+    let lastCount = 0
+    for (let k = 0; k <= 80; k++) {
+      const model = { ref: 'SNS/TEST/2026/001', date: '22 December 2026', title: 'A PAPER', signName: 'Signer Name', signTitle: 'Signer Title', fileName: 'p.pdf', ...extra,
+        sections: [{ heading: '', blocks: [{ type: 'lines', lines: Array.from({ length: k }, (_, i) => `Filler line ${i + 1}`) }] }] }
+      const lay = layoutDocument(model, 12)
+      if (lay.pageCount > lastCount) { pageBreaks++; lastCount = lay.pageCount }
+      const page = lay.pages.find((pg) => texts(wordsOf(lay, pg)).some((t) => t.text === 'Signer Name'))
+      assert.ok(page, `${name}, ${k} lines: the signature is on a page`)
+      assert.equal(page.number, lay.pageCount, `${name}, ${k} lines: the signature is on the last page`)
+      const words = texts(wordsOf(lay, page))
+      const sign = words.find((t) => t.text === 'Signer Name')
+      if (k > 0 && !words.some((t) => /^Filler line/.test(t.text) && t.y > sign.y)) { alone++; assert.fail(`${name}, ${k} lines: the signature stands alone on page ${page.number}`) }
+    }
+  }
+  assert.equal(alone, 0)
+  assert.ok(pageBreaks >= variants.length * 2, `the sweep crossed page breaks (${pageBreaks})`)
+})
+
+await ok('the layout is deterministic: the same letter gives the same pages', () => {
+  const a = JSON.stringify(fitLetter(checked(letterOf(2, 'misconduct'))))
+  const b = JSON.stringify(fitLetter(checked(letterOf(2, 'misconduct'))))
   assert.equal(a, b)
 })
 
@@ -623,24 +826,44 @@ await ok('the layout is deterministic: the same letter gives the same page', () 
 // 6. the PDF file
 // ======================================================================================================================
 const latin1 = (bytes) => Buffer.from(bytes).toString('latin1')
+const pageCountOf = (pdf) => (pdf.match(/\/Type\s*\/Page\b(?!s)/g) || []).length
 
-await ok('the PDF is a single A4 page, with the logo and the watermark, the fonts the page uses, and the words of the letter in it', () => {
+await ok('the PDF has the pages of the layout, A4, the three pictures of the letterhead (each stored once), the fonts the pages use, and the words of the letter in it', () => {
   const letter = { ...letterOf(1, 'attendance'), memberId: 'tim', issuedAt: '2026-12-21T13:30:00Z' }
   const file = buildLetterFile(checked(letter))
   const pdf = latin1(file.bytes)
   assert.ok(pdf.startsWith('%PDF-1.'))
   assert.ok(pdf.trimEnd().endsWith('%%EOF'))
-  assert.equal((pdf.match(/\/Type\s*\/Page\b(?!s)/g) || []).length, 1, 'exactly one page')
-  assert.ok(/\/Count 1\b/.test(pdf))
-  assert.ok(/\/MediaBox\s*\[\s*0 0 595\.28 841\.89\s*\]/.test(pdf), 'A4')
-  assert.equal((pdf.match(/\/Subtype\s*\/Image/g) || []).length, 2, 'the logo and the watermark')
+  assert.ok(file.pageCount >= 2)
+  assert.equal(pageCountOf(pdf), file.pageCount, 'one page object for each page of the layout')
+  assert.ok(new RegExp(`/Count ${file.pageCount}\\b`).test(pdf))
+  assert.equal((pdf.match(/\/MediaBox\s*\[\s*0 0 595\.28 841\.89\s*\]/g) || []).length, file.pageCount, 'every page is A4')
+  assert.equal((pdf.match(/\/Subtype\s*\/Image/g) || []).length, 3, 'the logo, the faint logo and the globe, each stored once however many pages there are')
   for (const font of ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique']) assert.ok(pdf.includes('/' + font), font)
-  for (const words of ['SNS/HR/WL/2026/007', 'PRIVATE AND CONFIDENTIAL', 'Timothy Mwakazi', 'RE: FIRST WRITTEN WARNING', 'Purpose of this letter', 'Acknowledgement', 'Florian Musau']) assert.ok(pdf.includes(words), words)
+  for (const words of ['SNS/HR/WL/2026/007', 'PRIVATE AND CONFIDENTIAL', 'Timothy Mwakazi', 'RE: FIRST WRITTEN WARNING', 'Purpose of this letter', 'Acknowledgement', 'Florian Musau', 'Website:', 'swahilinetsolution.co.ke', 'Always Connected.']) assert.ok(pdf.includes(words), words)
+  for (let p = 2; p <= file.pageCount; p++) assert.ok(pdf.includes(`(Page ${p} of ${file.pageCount})`), `page ${p} is numbered`)
+  assert.ok(!pdf.includes('Page 1 of'), 'the first page carries no number')
   assert.equal(file.fileName, 'Warning-letter-SNS-HR-WL-2026-007-Timothy-Mwakazi.pdf')
-  assert.ok(file.fits && file.comfortable)
-  assert.ok(file.bytes.length > 20000 && file.bytes.length < 400000, `${file.bytes.length} bytes`)
+  assert.ok(file.fits)
+  assert.equal(file.size, 12)
+  assert.ok(file.bytes.length > 100000 && file.bytes.length < 600000, `${file.bytes.length} bytes`)
   assert.ok(/\/Title\s*\(Warning letter SNS\/HR\/WL\/2026\/007\)/.test(pdf))
   assert.ok(/\/CreationDate\s*\(D:20261221/.test(pdf), 'dated the day it was issued')
+})
+
+await ok('the words in the PDF are set at the sizes the layout chose: 12 points for a normal letter and never above 12 or below 10 for the letter itself', () => {
+  for (const letter of [checked(letterOf(1, 'attendance')), worst(ordinary, 3, 'performance')]) {
+    const file = buildLetterFile({ ...letter, issuedAt: '2026-12-21T13:30:00Z' })
+    const pdf = latin1(file.bytes)
+    const sizes = [...pdf.matchAll(/BT \/F\d+ ([0-9.]+) Tf /g)].map((m) => Number(m[1]))
+    const lay = prepareLetter(letter).layout
+    const words = lay.pages.reduce((n, page) => n + texts(wordsOf(lay, page)).length, 0)
+    const letterhead = lay.pages.reduce((n, page) => n + texts(furniture(page.number, lay.pageCount)).length, 0)
+    assert.equal(sizes.length, words + letterhead, 'every piece of text on every page is written once')
+    for (const s of sizes) assert.ok(s >= 8 && s <= 12, `${s} pt is not above 12 or below the letterhead's smallest print (8)`)
+    assert.ok(sizes.filter((s) => s === file.size).length >= words, `the words of the letter are ${file.size} pt`)
+    assert.equal(sizes.filter((s) => s < SMALLEST).length, texts(furniture(2, 2)).filter((t) => t.size < SMALLEST).length * (lay.pageCount - 1) + texts(furniture(1, 1)).filter((t) => t.size < SMALLEST).length, 'only the letterhead\'s own small print is under 10 points')
+  }
 })
 
 await ok('the same letter always makes the same file (so what is downloaded, printed and emailed is the same)', () => {
@@ -651,10 +874,13 @@ await ok('the same letter always makes the same file (so what is downloaded, pri
   assert.equal(prepareLetter(letter).layout.size, buildLetterFile(letter).size)
 })
 
-await ok('every kind of letter makes one page; the longest possible letter does too', () => {
+await ok('every kind of letter makes a PDF with exactly the pages the layout made; the longest possible letter does too', () => {
   for (const [level, nature] of ALL) {
-    const pdf = latin1(buildLetterFile({ ...worst((max) => ('Network ').repeat(Math.ceil(max / 8)).slice(0, max).trim(), level, nature), issuedAt: '2026-12-21T13:30:00Z' }).bytes)
-    assert.equal((pdf.match(/\/Type\s*\/Page\b(?!s)/g) || []).length, 1, `${level} ${nature}`)
+    for (const letter of [checked(letterOf(level, nature)), worst(ordinary, level, nature)]) {
+      const file = buildLetterFile({ ...letter, issuedAt: '2026-12-21T13:30:00Z' })
+      assert.equal(pageCountOf(latin1(file.bytes)), file.pageCount, `${level} ${nature}`)
+      assert.equal(file.pageCount, prepareLetter(letter).layout.pageCount)
+    }
   }
 })
 
@@ -726,10 +952,14 @@ await ok('the SQL: only the Director issues, nobody edits or deletes, a member o
   assert.ok(/revoke all on public\.warning_letter_counters from anon, authenticated/.test(migration), 'the number counter is out of reach')
 })
 
-await ok('the rebuild script (for a new project) ends with the Update 55 migration, byte for byte', () => {
-  const full = read('supabase/update-55-migration.sql')
+await ok('the rebuild script (for a new project) holds the Update 55 migration and then the Update 56 migration, byte for byte, and schema.sql is the same file', () => {
+  const full55 = read('supabase/update-55-migration.sql')
+  const full56 = read('supabase/update-56-migration.sql')
   const whole = read('supabase/job-card-rebuild.sql')
-  assert.ok(whole.endsWith(full) || whole.endsWith(full.trimEnd() + '\n'), 'the rebuild script ends with the migration')
+  assert.ok(whole.endsWith(full56) || whole.endsWith(full56.trimEnd() + '\n'), 'the rebuild script ends with the Update 56 migration')
+  const at55 = whole.indexOf(full55.trimEnd())
+  assert.ok(at55 > 0, 'it holds the Update 55 migration')
+  assert.ok(at55 + full55.trimEnd().length < whole.length - full56.trimEnd().length, 'before the Update 56 one')
   assert.equal(read('supabase/schema.sql'), whole, 'schema.sql is the same as the rebuild script')
   assert.ok(rebuild.length > migration.length)
 })

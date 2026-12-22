@@ -25,9 +25,10 @@ try { ({ build } = await import('esbuild')) } catch (e) { console.error('FAIL es
 const files = readdirSync(here('netlify/functions')).filter((f) => f.endsWith('.mjs')).sort()
 const bundles = {}
 await ok('there are exactly the four functions: the 5:31 pm email, the two WhatsApp ones and the warning-letter email (Update 55)', () => assert.deepEqual(files, ['late-payments-alert.mjs', 'warning-letter-email.mjs', 'whatsapp-send.mjs', 'whatsapp-webhook.mjs']))
-// how big a bundle may be: 150 KB catches an app library pulled in by mistake. The warning-letter email carries the one-page letter (its layout and PDF writer) and
-// the two pictures on it (the Swahili Net logo and the watermark, 134 KB as text), so it may be larger, and is still far below what the whole app would be.
-const BUNDLE_LIMIT = { 'warning-letter-email.mjs': 260000 }
+// how big a bundle may be: 150 KB catches an app library pulled in by mistake. The warning-letter email carries the letter (its layout, the letterhead and the PDF
+// writer) and the three pictures of the letterhead (the logo, the faint logo and the globe, 126 KB as text), so it may be larger (Update 56: 236 KB), and is still far
+// below what the whole app would be (over 1 MB).
+const BUNDLE_LIMIT = { 'warning-letter-email.mjs': 270000 }
 for (const file of files) {
   await ok(`${file} bundles, and stays small (it does not pull in the app)`, async () => {
     const out = await build({ entryPoints: [here(`netlify/functions/${file}`)], bundle: true, platform: 'node', format: 'esm', target: 'node20', write: false, logLevel: 'silent' })
@@ -115,7 +116,7 @@ await ok('send: a receipt goes to WhatsApp with its PDF, in the approved templat
   assert.equal(payload.template.name, 'sns_payment_receipt'); assert.equal(payload.template.language.code, 'en')
   const [header, text] = payload.template.components
   assert.equal(header.parameters[0].document.id, 'MEDIA-1'); assert.equal(header.parameters[0].document.filename, 'Receipt-SNS-26-1008.pdf')
-  assert.deepEqual(text.parameters.map((p) => p.text), ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026'])
+  assert.deepEqual(text.parameters.map((p) => p.text), ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect'])
   assert.ok(message.headers.Authorization === `Bearer ${ENV.WHATSAPP_ACCESS_TOKEN}`, 'the access token is only ever sent to WhatsApp')
   assert.ok(calls.some((c) => c.url.endsWith('/rpc/begin_receipt_message')) && calls.some((c) => c.url.endsWith('/rpc/finish_receipt_message')), 'the message is logged before and after')
 })

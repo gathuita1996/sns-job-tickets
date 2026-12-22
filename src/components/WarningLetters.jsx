@@ -72,7 +72,7 @@ function LetterRow({ letter, today, forDirector, onView, onResend, onWithdraw, r
       <div className="sns-letter-row-main">
         <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
           <p style={{ fontWeight: 600, fontSize: '0.9rem', overflowWrap: 'anywhere' }}>{levelTitle(letter)}</p>
-          {!forDirector && !letter.viewedAt && !letter.withdrawnAt && <span className="sns-badge sns-badge-overdue" data-letter-new="true">New</span>}
+          {!forDirector && !letter.viewedAt && !letter.withdrawnAt && <span className="sns-badge sns-badge-new" data-letter-new="true">New</span>}
           {state === 'in force' && <span className="sns-badge sns-badge-inforce" data-letter-inforce="true">In force until {longDate(letter.validUntil)}</span>}
           {state === 'expired' && <span className="sns-badge sns-badge-pending">Ended {longDate(letter.validUntil)}</span>}
           {state === 'withdrawn' && <span className="sns-badge sns-badge-role" data-letter-withdrawn-badge="true">Withdrawn</span>}

@@ -2,16 +2,16 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, FileWarning, X } from 'lucide-react'
 import LetterPreview from './LetterPreview'
 import { prepareLetter } from '../lib/letterFile'
-import { COMFORT } from '../lib/letterLayout'
+import { MAX_PAGES, SMALLEST, describeLayout } from '../lib/letterLayout'
 import {
-  ATT_NOT, DAYS_RANGE, DELIVERY, LEVEL_NAME, LIMITS, MONTHS_CHOICES, NATURES, NATURE_ISSUE, NATURE_LABEL, OPTION_LETTER, SUPPORT,
-  addMonthsClamped, lettersIn, normalizeContent, requiredFields, startingDraft, validateLetter, warningLevel,
+  ATT_NOT, DAYS_RANGE, DELIVERY, JOB_TITLES, JOB_TITLE_OTHER, LEVEL_NAME, LIMITS, MONTHS_CHOICES, NATURES, NATURE_ISSUE, NATURE_LABEL, OPTION_LETTER, SUPPORT,
+  addMonthsClamped, jobTitleChoice, lettersIn, normalizeContent, requiredFields, startingDraft, tidy, validateLetter, warningLevel,
 } from '../lib/warningLetter'
 import { useModal } from '../lib/useModal'
 
 // The Director's form for a warning letter (Update 55). The Director picks the option (A, B or C: first, second or final warning), then the nature
 // of the concern, then fills in every blank of the template (the parts that were in {curly braces}). The letter is drawn beside the form as it
-// is typed, with the blanks still to fill shown as {curly braces}, and a note says whether it fits on one page. Nothing is saved until
+// is typed (page after page, on the company letterhead), with the blanks still to fill shown as {curly braces}, and a note says how many pages it takes and how large the text is. Nothing is saved until
 // "Issue the letter" is pressed and confirmed.
 //   member    the person the letter is for         letters  every letter (to know the standing and fill in the earlier warnings)
 //   today     the Kenya day as "YYYY-MM-DD"        onSubmit({ level, nature, months, content }) -> { ok, message?, letter?, email? }
@@ -21,7 +21,7 @@ const OPTION_TEXT = {
   3: 'The final warning, after earlier warning(s), when the matter remains unresolved or has recurred. The last step before further disciplinary action.',
 }
 const FIELD = {
-  job_title: { label: 'Job title', ph: 'e.g. Network Technician', hint: 'Shown under the name at the top of the letter.' },
+  job_title: { label: 'Job title', hint: 'Shown under the name at the top of the letter. Choose from the list, or choose Other to type a different title.' },
   first_name: { label: 'First name', hint: 'Shown in "Dear …,".' },
   issue: { label: 'The issue (in the heading)', ph: 'e.g. POOR ATTENDANCE / LATENESS', hint: 'The heading reads "RE: … WRITTEN WARNING – ISSUE", in capital letters.' },
   delivery: { type: 'select', label: 'How the letter is delivered', options: DELIVERY },
@@ -87,6 +87,8 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
   const [months, setMonths] = useState(initial.months)
   const [monthsPicked, setMonthsPicked] = useState(false)
   const [content, setContent] = useState(initial.content)
+  const [titleChoice, setTitleChoice] = useState(() => jobTitleChoice(initial.content.job_title))     // what the job title dropdown shows: a listed title, Other, or nothing yet
+  const otherTitle = useRef(JOB_TITLES.includes(initial.content.job_title) ? '' : initial.content.job_title || '')   // the words typed for Other, kept if the Director looks at the list and comes back
   const [touched, setTouched] = useState({})
   const [attempted, setAttempted] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -125,6 +127,13 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
 
   const set = (key, value) => setContent((c) => ({ ...c, [key]: value }))
   const touch = (key) => setTouched((t) => (t[key] ? t : { ...t, [key]: true }))
+  // the job title: a title from the list is the title itself; Other brings back the words typed for it (empty the first time)
+  const pickTitle = (choice) => {
+    setTitleChoice(choice)
+    set('job_title', choice === '' ? '' : choice === JOB_TITLE_OTHER ? otherTitle.current : choice)
+    touch('job_title')
+    setConfirming(false)
+  }
   const pickLevel = (lvl) => {
     setLevel(lvl)
     if (!monthsPicked) setMonths(lvl === 1 ? 6 : 12)
@@ -145,8 +154,9 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
     level: draft.level, nature: draft.nature, months: draft.months, letterDate: today, refYear: Number(today.slice(0, 4)), refNo: null,
     memberName: member.fullName, memberDepartment: member.department, memberNumber: member.employeeNumber, content: normalizeContent(draft.level, draft.nature, draft.content),
   }, { blanks: true }), [draft, today, member])
-  const fits = prepared.layout.fits && prepared.layout.size >= COMFORT
+  const fits = prepared.layout.fits
   const size = prepared.layout.size
+  const pageCount = prepared.layout.pageCount
 
   function renderField(key) {
     const spec = FIELD[key]
@@ -165,6 +175,34 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
         {error && <p className="sns-wl-error" data-field-error="true" role="alert">{error}</p>}
       </div>
     )
+    if (key === 'job_title') {
+      const other = titleChoice === JOB_TITLE_OTHER
+      const typed = typeof value === 'string' ? value : ''
+      const message = error && (titleChoice === '' ? 'Choose the job title from the list.' : other && !tidy(typed) ? 'Type the job title.' : error)
+      return (
+        <div className="sns-wl-field" data-wl-field="job_title" key={key}>
+          <div className="sns-wl-labelrow"><label htmlFor="wl-job_title_choice">{spec.label}</label></div>
+          <select id="wl-job_title_choice" className="sns-input" value={titleChoice} onChange={(e) => pickTitle(e.target.value)} onBlur={() => touch(key)}
+            aria-invalid={error && !other ? 'true' : undefined} data-wl-job-title="true">
+            <option value="">Select the job title…</option>
+            {JOB_TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
+            <option value={JOB_TITLE_OTHER}>Other (type the job title)</option>
+          </select>
+          {other && (
+            <div className="sns-wl-other" data-wl-field="job_title_other">
+              <div className="sns-wl-labelrow">
+                <label htmlFor="wl-job_title">Job title (Other)</label>
+                <span className="sns-wl-count" data-over={lettersIn(tidy(typed)) > LIMITS.job_title ? 'true' : 'false'} aria-hidden="true">{lettersIn(tidy(typed))}/{LIMITS.job_title}</span>
+              </div>
+              <input id="wl-job_title" type="text" className="sns-input" value={typed} placeholder="Type the job title" aria-invalid={error ? 'true' : undefined} data-wl-job-title-other="true"
+                onChange={(e) => { const v = e.target.value.replace(/[\r\n\t]+/g, ' '); otherTitle.current = v; set(key, v) }} onBlur={() => touch(key)} />
+            </div>
+          )}
+          {spec.hint && !message && <p className="sns-wl-hint">{spec.hint}</p>}
+          {message && <p className="sns-wl-error" data-field-error="true" role="alert">{message}</p>}
+        </div>
+      )
+    }
     if (spec.type === 'select') {
       return wrap(<select id={id} className="sns-input" value={value || ''} onChange={(e) => set(key, e.target.value)} onBlur={() => touch(key)} aria-invalid={error ? 'true' : undefined}>
         {Object.entries(spec.options).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -229,7 +267,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
       }, 0)
       return
     }
-    if (!fits) { setProblem('This letter is too long to fit on one page at a readable size. Shorten the longest entries.'); return }
+    if (!fits) { setProblem(`This letter is too long: even set at ${SMALLEST} pt it would need ${pageCount} pages, and the most is ${MAX_PAGES}. Shorten the longest entries.`); return }
     setConfirming(true)
   }
   async function issue() {
@@ -246,7 +284,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
 
   return (
     <div ref={rootRef} className="no-print sns-letter-overlay" role="dialog" aria-modal="true" aria-label={`Issue a warning letter to ${member.fullName}`}>
-      <div className="sns-card sns-fade-in sns-letter-modal">
+      <div className={`sns-card sns-fade-in sns-letter-modal${done ? ' sns-letter-modal-done' : ''}`}>
         <div className="flex items-center justify-between sns-border-b sns-bg-card" style={{ padding: '0.9rem 1.2rem', gap: '0.75rem' }}>
           <div style={{ minWidth: 0 }}>
             <h3 className="sns-display" style={{ fontWeight: 700 }}>{done ? 'Warning letter issued' : 'Issue a warning letter'}</h3>
@@ -350,10 +388,10 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
             </div>
 
             <div className="sns-letter-footer" data-wl-footer="true">
-              <p className={`sns-letter-meter ${fits ? 'ok' : 'long'}`} data-wl-fit={fits ? 'ok' : 'long'} data-wl-size={size} role="status">
+              <p className={`sns-letter-meter ${fits ? 'ok' : 'long'}`} data-wl-fit={fits ? 'ok' : 'long'} data-wl-size={size} data-wl-pages={pageCount} role="status">
                 {fits
-                  ? <><Check size={14} aria-hidden="true" /> Fits on one page{size < 9 ? ` (smaller text, ${size} pt: shorter entries read more easily)` : ''}.</>
-                  : <><AlertCircle size={14} aria-hidden="true" /> Too long for one page at a readable size. Shorten the longest entries.</>}
+                  ? <><Check size={14} aria-hidden="true" /> {describeLayout(prepared.layout)}{prepared.layout.shrunk ? ` (set smaller to save a page; it is never set below ${SMALLEST} pt)` : ''}.</>
+                  : <><AlertCircle size={14} aria-hidden="true" /> Too long: even at the smallest text ({SMALLEST} pt) it would need {pageCount} pages, and the most is {MAX_PAGES}. Shorten the longest entries.</>}
               </p>
               {problem && <p role="alert" className="sns-wl-error" data-wl-problem="true">{problem}</p>}
               {leaving ? (

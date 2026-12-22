@@ -84,12 +84,13 @@ Thank you.
 | `{{3}}` | the M-Pesa code | `UKL41383DB` |
 | `{{4}}` | the date and time of the payment | `21 Nov 2026 at 05:50 PM` |
 | `{{5}}` | the invoice number | `SNS/26/1008` |
-| `{{6}}` | the date the subscription expires | `21 Dec 2026` |
+| `{{6}}` | the date the subscription expires, then the sentence about reconnecting the router | `21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect` |
 
 Submit it. Meta usually approves a plain receipt like this within minutes; it can take up to a day. The status shows in WhatsApp Manager, and in the app's Set-up check (Step 6).
 
 - **If Meta files it as Marketing** instead of Utility, edit it and resubmit. Marketing messages cost more and have stricter limits. Do not add offers or promotional lines to the wording.
 - The words are fixed. To change them later, the template in Meta **and** the app (`src/lib/whatsappTemplate.js`) must change together. Meta limits how often an approved template can be edited, so decide the wording before you submit.
+- **Update 56 (the line about switching the router off and on).** Every receipt now says, in its NOTE, "If your subscription had expired, you may need to switch your router off and on to reconnect." On WhatsApp that sentence goes out inside blank `{{6}}`, right after the date; the template's own full stop at the end of the paragraph completes it. So **a template that Meta has already approved does not need to be changed or approved again.** Only when you create the template for the first time, use the longer sample for `{{6}}` shown above, so Meta sees what the blank will really hold. (If you would rather have the sentence in the fixed wording of the template, add it after `{{6}}.` in Meta **and** in `src/lib/whatsappTemplate.js` together, and let Meta approve the new version first.)
 - The template says "valid for 30 days". The app only sends it when the receipt is for 30 days (which is every receipt the app makes today). For any other length the app refuses to send automatically and offers to open WhatsApp instead.
 
 ---

@@ -25,6 +25,8 @@ import LeaveAdmin from './LeaveAdmin'
 import ExpenseSummary from './ExpenseSummary'
 import StaffDetail from './StaffDetail'
 import { WarningLetterBanner } from './WarningLetters'
+import { CommunicationBanner, CommunicationsBrowser } from './Communications'
+import { countKinds } from '../lib/communications'
 import CustomersTab from './CustomersTab'
 import CustomerViewModal from './CustomerViewModal'
 import { groupReceipts, subscriptionOf } from '../lib/subscription'
@@ -50,6 +52,8 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
   const awayIds = useMemo(() => awayNowIds(leaveRequests), [leaveRequests])
   const absentIds = useMemo(() => absentNowIds(leaveRequests), [leaveRequests])
   const [tab, setTab] = useState('overview')
+  const comm = (extras && extras.communications) || null           // Update 56: Communications (what this admin may read, and what they may send)
+  const commCounts = useMemo(() => countKinds(comm ? comm.feed : []), [comm])
   // Update 51: the staff list says who has not finished their profile, so it must not show what was true when the admin signed in.
   // The staff and their bank details are read again each time the Staff tab is opened, and when the app comes back to the front
   // while that tab is showing.
@@ -233,7 +237,7 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
             onPromote={onPromote} onToggleTeamLead={onToggleTeamLead} onSetDirector={onSetDirector} onUpdateDepartment={onUpdateDepartment}
             contract={extras && extras.contracts && extras.contracts.byMember[viewingStaff.id]} contractHistory={((extras && extras.contracts && extras.contracts.history) || []).filter((h) => h.memberId === viewingStaff.id)}
             canEditContract={Boolean(currentUser.isDirector)} onSaveContract={extras && extras.contracts && extras.contracts.onSave} policyDays={(extras && extras.leave && extras.leave.policy && extras.leave.policy.annual_days) || 21}
-            conduct={(extras && extras.conduct) || null} letters={(extras && extras.letters) || null} currentUserId={currentUser.id}
+            conduct={(extras && extras.conduct) || null} letters={(extras && extras.letters) || null} communications={(extras && extras.communications) || null} currentUserId={currentUser.id}
             onOpenCustomers={(id) => { setCustomersFocus(id); setViewingStaffId(null); setTab('customers') }} />
         </main>
         {editMemberModal}
@@ -247,6 +251,7 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
       <main className="sns-wrap" style={{ paddingTop: '1.5rem', paddingBottom: '3rem' }}>
 
         <WarningLetterBanner letters={extras && extras.myLetters} onOpened={extras && extras.onOpenLetter} />
+        {comm && <CommunicationBanner items={comm.feed} actions={comm.actions} onSeeAll={() => setTab('communications')} />}
 
         {stats.overdue > 0 && (
           <button
@@ -280,6 +285,11 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
           </button>
           <button className={`sns-tab ${tab === 'customers' ? 'active' : ''}`} onClick={() => setTab('customers')}>Customers</button>
           <button className={`sns-tab ${tab === 'stock' ? 'active' : ''}`} onClick={() => setTab('stock')}>Stock</button>
+          {comm && (
+            <button className={`sns-tab ${tab === 'communications' ? 'active' : ''}`} onClick={() => setTab('communications')} data-tab-communications="true">
+              Communications{commCounts.unread > 0 && <span className="sns-badge sns-badge-new" style={{ marginLeft: '0.4rem' }} data-comm-tab-badge={commCounts.unread}>{commCounts.unread}</span>}
+            </button>
+          )}
         </div>
 
         {tab === 'overview' && (
@@ -529,6 +539,8 @@ export default function AdminDashboard({ extras, currentUser, users, jobs, custo
         )}
 
 
+
+        {tab === 'communications' && comm && <CommunicationsBrowser comm={comm} />}
 
         {tab === 'stock' && (
           <StockTab

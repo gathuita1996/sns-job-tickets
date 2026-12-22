@@ -238,7 +238,8 @@ await ok('what the app writes: the two texts, trimmed, for a job that asks for t
 // ======================================================================================================================
 const mig53 = read('supabase/update-53-migration.sql')                      // the rule as it is now
 const mig54 = read('supabase/update-54-migration.sql')                      // the update after it: it does not touch this rule, and the full script ends with it
-const mig55 = read('supabase/update-55-migration.sql')                       // the update after that (Disagree record, transport notice, warning letters); the full script ends with it
+const mig55 = read('supabase/update-55-migration.sql')                       // the update after that (Disagree record, transport notice, warning letters)
+const mig56 = read('supabase/update-56-migration.sql')                       // the update after that (Communications); the full script ends with it
 const mig52 = read('supabase/update-52-migration.sql')                      // as delivered with update 52 (it still asked for the two texts on "Other")
 const mig51 = read('supabase/update-51-migration.sql')
 const mig50 = read('supabase/update-50-migration.sql')
@@ -328,10 +329,12 @@ await ok('it only adds: two optional text columns, two functions and one trigger
 
 await ok('the full set-up scripts are one file that carries this update once and the ones before it, in order', () => {
   assert.equal(rebuild, schema)
-  assert.ok(rebuild.endsWith(mig55), 'the full script ends with update 55, which does not change the fault rule')
-  assert.ok(!/job_fault_report_missing|require_fault_report/.test(mig54) && !/job_fault_report_missing|require_fault_report/.test(mig55), 'so update 53 is still the last word on it')
-  assert.equal(rebuild.split(mig55).length - 1, 1, 'update 55 is carried once, last')
-  assert.equal(rebuild.split(mig54).length - 1, 1, 'update 54 is carried once, just before it')
+  assert.ok(rebuild.endsWith(mig56), 'the full script ends with update 56, which does not change the fault rule')
+  assert.ok(!/job_fault_report_missing|require_fault_report/.test(mig54) && !/job_fault_report_missing|require_fault_report/.test(mig55) && !/job_fault_report_missing|require_fault_report/.test(mig56), 'so update 53 is still the last word on it')
+  assert.equal(rebuild.split(mig56).length - 1, 1, 'update 56 is carried once, last')
+  assert.equal(rebuild.split(mig55).length - 1, 1, 'update 55 is carried once, just before it')
+  assert.ok(rebuild.indexOf(mig55) < rebuild.indexOf(mig56), 'update 56 comes after update 55')
+  assert.equal(rebuild.split(mig54).length - 1, 1, 'update 54 is carried once, just before update 55')
   assert.ok(rebuild.indexOf(mig54) < rebuild.indexOf(mig55), 'update 55 comes after update 54')
   assert.ok(rebuild.indexOf(mig53) < rebuild.indexOf(mig54), 'after update 53')
   assert.equal(rebuild.split(mig53).length - 1, 1, 'update 53 is carried once')
@@ -417,9 +420,11 @@ await ok('the printed job card shows the reported fault and how it was solved', 
 await ok('the members\' portal no longer has "Retrieved routers" or "Jobs I raised"; what stays is still there', () => {
   const dash = read('src/components/MemberDashboard.jsx')
   for (const gone of ['Retrieved routers', 'Retrieved Routers', 'RetrievedRouters', 'Jobs I raised', 'raisedJobs', "'raised'", "'routers'", 'routerApi']) assert.ok(!dash.includes(gone), `${gone} is gone from the members' portal`)
-  for (const label of ['File a new job', 'All my jobs', 'Pending jobs', 'Jobs today', 'Assigned to me', 'Record new customer', 'My customers', 'Field visits', 'My leave', 'Submit a purchase', 'My Expenses/Purchases']) {
+  for (const label of ['File a new job', 'All my jobs', 'Pending jobs', 'Jobs today', 'Assigned to me', 'Record new customer', 'My customers', 'Field visits', 'Submit a purchase', 'My Expenses/Purchases']) {
     assert.ok(dash.includes(`label="${label}"`), `${label} is still there`)
   }
+  // Update 56: "My leave" is no longer a card (it is not one of the four tabs); it stays one click away, beside the "Quick access" heading
+  assert.match(dash, /data-quick-leave="true"[\s\S]{0,400}My leave/, 'My leave is still offered in Quick access')
   assert.ok(!/raisedJobs/.test(read('src/App.jsx')), 'the app no longer works out a list for it')
   // admins keep the Retrieved Routers screen (Stock tab), where they can still record, edit and manage the routers
   const stock = read('src/components/StockTab.jsx')

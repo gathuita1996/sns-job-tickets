@@ -1,227 +1,274 @@
-// What a warning letter looks like on the page, as a plain list of things to draw (text, lines, rectangles, pictures) in PDF page units:
-// an A4 page (595.28 x 841.89), origin at the bottom-left, y going up.
+// What a letter looks like on the page, as plain lists of things to draw (text, lines, rectangles, pictures) in PDF page units, one list for each
+// A4 page (595.28 x 841.89, the origin at the bottom-left, y going up). It lays out every official paper the app makes: the warning letters and all
+// the other communications (official letters, memos, notices, circulars, directives, other documents).
 //
-// The layout copies the company's warning letter template: the logo and the address line on top with the blue rule under them, the faint logo
-// behind the text, the numbered sections with the blue "RE:" heading and the dark blue section headings, the Details table, the sign-off, the
-// employee's acknowledgement of receipt, and the grey footer. The template runs over several pages because it holds every option; a letter
-// holds one of each, and the whole letter has to be ONE page, so the type is made as large as it can be while everything still fits
-// (fitLetter), and the Director is told on the form if it would have to be set smaller than is comfortable to read.
+// Update 56: the company's new letterhead (letterhead.js) and NO PAGE LIMIT. The words flow from page to page between the header and the footer of
+// each page. The type is as large as it can be, never above 12 points; it is made smaller (never below 10 points) only when that saves a page, so a
+// letter that is a few lines too long for one page is set a little smaller instead of leaving three lines on a second page. A paper that would still
+// need more than MAX_PAGES pages at 10 points is refused by the form (the screen says so).
 //
-// The very same list is drawn two ways -- written into the PDF (letterPdf.js) and drawn on screen as the preview (LetterPreview.jsx) -- so
-// what the Director checks on screen is exactly what the member gets.
-import { winAnsiBytes } from './receiptLayout.js'
-import { HELVETICA, HELVETICA_BOLD } from './pdfMetrics.js'
+// The page breaks follow the usual rules of a good letter: a heading is never left alone at the bottom of a page, a paragraph is never split to leave
+// one line on either page, a table is broken between its rows and begins again with its heading row on the next page, and the signature never stands
+// alone on a page (the lines before it come with it).
+//
+// The very same lists are drawn two ways -- written into the PDF (letterPdf.js) and drawn on screen as the preview (LetterPreview.jsx) -- so what the
+// Director checks on screen is exactly what the member gets.
+import { width, wrapRuns } from './letterText.js'
+import { COLORS, CONTENT_W, FRAME, MARGIN, PAGE, RIGHT, furniture } from './letterhead.js'
 
-export const PAGE = { w: 595.28, h: 841.89 }                     // A4
-export const MARGIN = { left: 46, right: 46, top: 30, bottom: 48 }
-export const TEXT_WIDTH = PAGE.w - MARGIN.left - MARGIN.right
-export const BIGGEST = 10                                        // the largest body text, in points
-export const COMFORT = 8                                         // below this the Director is asked to shorten the letter (the form will not issue it)
-export const SMALLEST = 6                                        // a safety net: any letter the database accepts still comes out on ONE page, at least this small
+export { PAGE, MARGIN, width, wrapRuns }
+export const TEXT_WIDTH = CONTENT_W
+export const BIGGEST = 12                                        // the largest text, in points
+export const SMALLEST = 10                                       // the smallest: a paper that would need smaller type to fit MAX_PAGES is refused
+export const MAX_PAGES = 6                                       // a sanity limit, far more than any letter the form accepts needs
 
-const BLACK = [0, 0, 0]
-const BLUE = [0x0b / 255, 0x6f / 255, 0xc9 / 255]                // 0B6FC9: the "RE:" line and the rules
+const INK = COLORS.ink
+const BLUE = COLORS.blue
 const NAVY = [0x1f / 255, 0x3a / 255, 0x5f / 255]                // 1F3A5F: the section headings
-const ADDRESS = [0x55 / 255, 0x55 / 255, 0x55 / 255]             // 555555
-const FAINT = [0x77 / 255, 0x77 / 255, 0x77 / 255]               // 777777: the footer
+const FAINT = COLORS.grey
 const TABLE_HEAD = [0xea / 255, 0xf2 / 255, 0xfb / 255]          // EAF2FB
 const BORDER = [0xbb / 255, 0xbb / 255, 0xbb / 255]              // BBBBBB
 
-// the logo is drawn as high as this; the pictures are 440 x 181 and 560 x 231
-export const LOGO = { w: 440, h: 181 }
-export const WATERMARK = { w: 322.5, h: 132.75 }                // as in the template: 113.8 x 46.8 mm, in the middle of the page
+const r2 = (n) => +Number(n).toFixed(2)
+const Y = (top) => +(PAGE.h - top).toFixed(2)                    // top-down -> PDF y
+const baselineIn = (top, lineH, fontSize) => top + (lineH - 1.117 * fontSize) / 2 + 0.905 * fontSize
 
-// ---- text ----------------------------------------------------------------------------------------------------------------------
-// Italic and regular have the same widths in Helvetica; only bold differs.
-export function width(font, size, text) {
-  const widths = font === 'bold' ? HELVETICA_BOLD : HELVETICA
-  let w = 0
-  for (const b of winAnsiBytes(text)) w += widths[b - 32] || 0
-  return (w / 1000) * size
+function pushText(items, x, top, lineH, fontSize, font, str, fill = INK) {
+  if (str === '') return
+  items.push({ kind: 'text', x: r2(x), y: Y(baselineIn(top, lineH, fontSize)), text: str, font, size: r2(fontSize), fill, w: r2(width(font, fontSize, str)) })
+}
+const pushRule = (items, x1, x2, top, stroke, lineWidth) => items.push({ kind: 'line', x1: r2(x1), y1: Y(top), x2: r2(x2), y2: Y(top), stroke, width: lineWidth })
+const pushVertical = (items, x, top, bottom, stroke, lineWidth) => items.push({ kind: 'line', x1: r2(x), y1: Y(top), x2: r2(x), y2: Y(bottom), stroke, width: lineWidth })
+
+// Lays words out as lines in a box: where they break, how high they are, and how to draw line i at a given top.
+function setup(runs, { x, w, size, lineH, fill = INK, firstIndent = 0, align = 'left' }) {
+  const lines = wrapRuns(runs, size, w, firstIndent)
+  const drawLine = (i, top, items) => {
+    const line = lines[i]
+    let px = x + (i === 0 ? firstIndent : 0)
+    if (align === 'center') px = x + (w - line.reduce((n, p) => n + p.w, 0)) / 2
+    for (const piece of line) { pushText(items, px, top, lineH, size, piece.font, piece.text, fill); px += piece.w }
+  }
+  return { lines, h: lines.length * lineH, drawLine }
 }
 
-// Breaks runs of text ({ text, bold, italic }) into lines no wider than maxWidth. A word wider than a whole line is broken by letters.
-// Result: [[{ text, font }]] - each line is a list of pieces, each piece in one font.
-export function wrapRuns(runs, size, maxWidth, firstIndent = 0) {
-  const tokens = []
-  for (const r of runs) {
-    const font = r.bold ? 'bold' : r.italic ? 'italic' : 'regular'
-    for (const part of String(r.text).split(/( )/)) if (part !== '') tokens.push({ text: part, font, space: part === ' ' })
-  }
-  const lines = []
-  let cur = [], curW = 0
-  const avail = () => maxWidth - (lines.length === 0 ? firstIndent : 0)
-  const flush = () => {
-    while (cur.length && cur[cur.length - 1].space) cur.pop()
-    if (cur.length) lines.push(cur)
-    cur = []; curW = 0
-  }
-  for (const tok of tokens) {
-    const w = width(tok.font, size, tok.text)
-    if (tok.space) { if (cur.length) { cur.push({ ...tok, w }); curW += w } continue }
-    if (cur.length && curW + w > avail() + 0.001) flush()
-    if (w > avail() + 0.001) {                                     // a very long word: break it by letters
-      let piece = ''
-      for (const ch of Array.from(tok.text)) {
-        if (piece && curW + width(tok.font, size, piece + ch) > avail() + 0.001) { cur.push({ text: piece, font: tok.font, w: width(tok.font, size, piece) }); curW += width(tok.font, size, piece); flush(); piece = '' }
-        piece += ch
-      }
-      if (piece) { cur.push({ text: piece, font: tok.font, w: width(tok.font, size, piece) }); curW += width(tok.font, size, piece) }
-      continue
-    }
-    cur.push({ ...tok, w }); curW += w
-  }
-  flush()
-  if (lines.length === 0) lines.push([])
-  // join neighbouring pieces in the same font
-  return lines.map((line) => {
-    const out = []
-    for (const t of line) {
-      const last = out[out.length - 1]
-      if (last && last.font === t.font) { last.text += t.text; last.w += t.w } else out.push({ text: t.text, font: t.font, w: t.w })
-    }
-    return out
-  })
-}
+// ---- the pieces of a page ----------------------------------------------------------------------------------------------------------
+// An atom is a piece that is never split: a line of a paragraph, a row of a table, the sign-off. It has a height, the space that wants to be above
+// and below it (the larger of the two is used between neighbours), whether it must stay on the page with the next atom, and how to draw it.
+//   model: what composeLetter (warningLetter.js) or composeCommunication (communications.js) gives
+function buildAtoms(model, S) {
+  const L = MARGIN.left, W = CONTENT_W
+  const pitch = 1.2 * S
+  const gap = 0.5 * S
+  const atoms = []
 
-// ---- the page ----------------------------------------------------------------------------------------------------------------
-// model: composeLetter(...) from warningLetter.js.  Lays the letter out with body text `size` points high.
-// Returns { items, bottom, limit, fits, size }: bottom is where the last thing ends (measured from the top of the page), limit is the lowest it may go.
-export function layoutLetter(model, size) {
-  const S = size
-  const items = []
-  const L = MARGIN.left
-  const W = TEXT_WIDTH
-  const limit = PAGE.h - MARGIN.bottom
-  const pitch = 1.18 * S                                            // the distance from one line to the next
-  const gap = 0.42 * S                                              // between paragraphs
-  let y = MARGIN.top                                               // measured from the TOP of the page
-
-  const baselineIn = (top, lineH, fontSize) => top + (lineH - 1.117 * fontSize) / 2 + 0.905 * fontSize
-  const Y = (top) => +(PAGE.h - top).toFixed(2)                    // top-down -> PDF y
-  const text = (x, top, lineH, fontSize, font, str, fill = BLACK) => { if (str !== '') items.push({ kind: 'text', x: +x.toFixed(2), y: Y(baselineIn(top, lineH, fontSize)), text: str, font, size: +fontSize.toFixed(2), fill, w: +width(font, fontSize, str).toFixed(2) }) }
-  const rule = (x1, x2, top, stroke, lineWidth) => items.push({ kind: 'line', x1: +x1.toFixed(2), y1: Y(top), x2: +x2.toFixed(2), y2: Y(top), stroke, width: lineWidth })
-
-  // lines of runs, left-aligned; returns the height used
-  function paragraph(runs, { x = L, w = W, fontSize = S, lineH = pitch, fill = BLACK, firstIndent = 0, at = y } = {}) {
-    const lines = wrapRuns(runs, fontSize, w, firstIndent)
-    lines.forEach((line, i) => {
-      let px = x + (i === 0 ? firstIndent : 0)
-      for (const piece of line) { text(px, at + i * lineH, lineH, fontSize, piece.font, piece.text, fill); px += piece.w }
+  // a paragraph: one atom for each line, held together so that no page gets a single line of it
+  function paragraph(runs, { x = L, w = W, size = S, lineH = pitch, fill = INK, firstIndent = 0, before = 0, after = gap, keepNext = false, align = 'left', mark = null } = {}) {
+    const box = setup(runs, { x, w, size, lineH, fill, firstIndent, align })
+    const n = box.lines.length
+    box.lines.forEach((_, i) => {
+      atoms.push({
+        h: lineH,
+        before: i === 0 ? before : 0,
+        after: i === n - 1 ? after : 0,
+        keepNext: i === n - 1 ? keepNext : (n <= 3 ? true : (i === 0 || i === n - 2)),
+        draw: (top, items) => {
+          if (i === 0 && mark) pushText(items, mark.x, top, lineH, size, 'regular', mark.text, fill)
+          box.drawLine(i, top, items)
+        },
+      })
     })
-    return lines.length * lineH
   }
-  const para = (runs, opts = {}) => { y += paragraph(runs, opts) + (opts.after == null ? gap : opts.after) }
-  const one = (str, font = 'regular', opts = {}) => para([{ text: str, bold: font === 'bold', italic: font === 'italic' }], opts)
+  const one = (str, font = 'regular', opts = {}) => paragraph([{ text: str, bold: font === 'bold', italic: font === 'italic' }], opts)
 
-  // the faint logo behind everything
-  items.push({ kind: 'image', id: 'watermark', x: +((PAGE.w - WATERMARK.w) / 2).toFixed(2), y: +((PAGE.h - WATERMARK.h) / 2).toFixed(2), w: WATERMARK.w, h: WATERMARK.h })
-
-  // ---- the letterhead: logo, address line, blue rule --------------------------------------------------------------------------
-  const logoH = 30
-  const logoW = +(logoH * LOGO.w / LOGO.h).toFixed(2)
-  items.push({ kind: 'image', id: 'logo', x: L, y: Y(y + logoH), w: logoW, h: logoH })
-  y += logoH + 1.5
-  const addrSize = Math.min(8.5, Math.max(6.8, S * 9 / 11 + 0.2))
-  text(L, y, addrSize * 1.25, addrSize, 'regular', model.address, ADDRESS)
-  y += addrSize * 1.25 + 3
-  rule(L, L + W, y, BLUE, 1)
-  y += 0.75 * S
-
-  // ---- reference and date, confidential and how it is delivered, who it is for --------------------------------------------------
-  // (two to a line: the template has each on a line of its own; the words are the same)
-  const both = (leftRuns, rightRuns, after) => {
-    paragraph(leftRuns, { w: W })
+  // two pieces of text on one line: one at the left, one at the right
+  function pair(leftRuns, rightRuns, after) {
     const rw = rightRuns.reduce((n, r) => n + width(r.bold ? 'bold' : 'regular', S, r.text), 0)
-    let px = L + W - rw
-    for (const r of rightRuns) { text(px, y, pitch, S, r.bold ? 'bold' : 'regular', r.text); px += width(r.bold ? 'bold' : 'regular', S, r.text) }
-    y += pitch + after
+    atoms.push({
+      h: pitch, before: 0, after, keepNext: false,
+      draw: (top, items) => {
+        let px = L
+        for (const r of leftRuns) { const f = r.bold ? 'bold' : 'regular'; pushText(items, px, top, pitch, S, f, r.text); px += width(f, S, r.text) }
+        px = RIGHT - rw
+        for (const r of rightRuns) { const f = r.bold ? 'bold' : 'regular'; pushText(items, px, top, pitch, S, f, r.text); px += width(f, S, r.text) }
+      },
+    })
   }
-  both([{ text: 'Ref: ', bold: true }, { text: model.ref }], [{ text: 'Date: ', bold: true }, { text: model.date }], 0.25 * S)
-  both([{ text: model.confidential, bold: true }], [{ text: model.delivered, bold: true }], 0.55 * S)
-  model.addressee.forEach((line, i) => one(line, 'regular', { after: i === model.addressee.length - 1 ? 0.6 * S : 0 }))
-  one(model.salutation, 'regular', { after: 0.4 * S })
 
-  // ---- the subject line -------------------------------------------------------------------------------------------------------
-  const h1 = S * 13 / 11
-  para([{ text: model.subject, bold: true }], { fontSize: h1, lineH: 1.2 * h1, fill: BLUE, after: 0.3 * S })
+  // ---- the top of the letter: reference and date, who it is for, how it is addressed, what it is about -----------------------------------------
+  if (model.title) paragraph([{ text: model.title, bold: true }], { fill: BLUE, align: 'center', after: 0.8 * S, keepNext: true })
+  if (model.ref || model.date) pair([{ text: 'Our Ref: ', bold: true }, { text: model.ref || '' }], [{ text: 'Date: ', bold: true }, { text: model.date || '' }], 0.3 * S)
+  if (model.confidential || model.delivered) pair([{ text: model.confidential || '', bold: true }], [{ text: model.delivered || '', bold: true }], 0.6 * S)
+  const addressee = model.addressee || []
+  addressee.forEach((line, i) => one(line, 'regular', { after: i === addressee.length - 1 ? 0.7 * S : 0, keepNext: true }))
+  if (model.salutation) one(model.salutation, 'regular', { after: 0.5 * S, keepNext: true })
+  if (model.subject) paragraph([{ text: model.subject, bold: true }], { fill: BLUE, after: 0.35 * S, keepNext: true })
 
-  // ---- the sections -----------------------------------------------------------------------------------------------------------
-  const h2 = S * 11.5 / 11
-  for (const section of model.sections) {
-    y += 0.4 * S
-    para([{ text: section.heading, bold: true }], { fontSize: h2, lineH: 1.18 * h2, fill: NAVY, after: 0.18 * S })
+  // ---- the sections -------------------------------------------------------------------------------------------------------------------------
+  for (const section of model.sections || []) {
+    if (section.heading) paragraph([{ text: section.heading, bold: true }], { fill: NAVY, before: 0.6 * S, after: 0.25 * S, keepNext: true })
     for (const block of section.blocks) {
-      if (block.type === 'p') para(block.runs)
-      else if (block.type === 'bullets') {
-        block.items.forEach((item) => {
-          text(L + 0.9 * S, y, pitch, S, 'regular', '\u2022')
-          para([{ text: item }], { x: L + 1.9 * S, w: W - 1.9 * S, after: 0.25 * S })
+      if (block.type === 'p') paragraph(block.runs, { align: block.align || 'left', keepNext: Boolean(block.keepNext) })
+      else if (block.type === 'lines') {
+        // lines typed one under the other: each is set as it was typed (and wraps by itself), with a gap after the last one only
+        block.lines.forEach((line, i) => paragraph([{ text: line }], { after: i === block.lines.length - 1 ? gap : 0 }))
+      } else if (block.type === 'bullets' || block.type === 'numbered') {
+        block.items.forEach((item, i) => {
+          const mark = block.type === 'bullets' ? '\u2022' : `${i + 1}.`
+          paragraph([{ text: item }], { x: L + 1.9 * S, w: W - 1.9 * S, after: 0.25 * S, mark: { x: L + (block.type === 'bullets' ? 0.9 : 0.5) * S, text: mark } })
         })
-        y += 0.25 * S
+        atoms[atoms.length - 1].after = gap
+      } else if (block.type === 'kv') {
+        const c1 = r2(W * 0.2), padV = 0.1 * S
+        block.rows.forEach(([key, value], r) => {
+          const last = r === block.rows.length - 1
+          const kbox = setup([{ text: key, bold: true }], { x: L, w: c1 - 0.5 * S, size: S, lineH: pitch })
+          const vbox = setup([{ text: value }], { x: L + c1, w: W - c1, size: S, lineH: pitch })
+          const lines = Math.max(kbox.lines.length, vbox.lines.length)
+          atoms.push({
+            h: lines * pitch + padV, before: 0, after: last ? (block.rule ? 0.9 * S : gap) : 0, keepNext: !last && block.rows.length <= 5,
+            draw: (top, items) => {
+              kbox.lines.forEach((_, i) => kbox.drawLine(i, top + i * pitch, items))
+              vbox.lines.forEach((_, i) => vbox.drawLine(i, top + i * pitch, items))
+              if (last && block.rule) pushRule(items, L, L + W, top + lines * pitch + padV + 0.15 * S, BORDER, 0.5)       // a thin line under the heading block of a memo
+            },
+          })
+        })
       } else if (block.type === 'table') {
-        const c1 = Math.round(W * 0.32 * 100) / 100, c2 = W - c1
+        const c1 = r2(W * 0.32), c2 = W - c1
         const padV = 0.13 * S, padH = 0.5 * S
         const rows = [block.head, ...block.rows]
-        const heights = rows.map((cells, r) => Math.max(...cells.map((cell, i) => wrapRuns([{ text: cell, bold: r === 0 }], S, (i === 0 ? c1 : c2) - 2 * padH).length)) * pitch + 2 * padV)
-        const top = y
-        let rowTop = top
+        let head = null
         rows.forEach((cells, r) => {
-          if (r === 0) items.push({ kind: 'rect', x: L, y: Y(rowTop + heights[r]), w: W, h: heights[r], fill: TABLE_HEAD })
-          cells.forEach((cell, i) => paragraph([{ text: cell, bold: r === 0 }], { x: L + (i === 0 ? 0 : c1) + padH, w: (i === 0 ? c1 : c2) - 2 * padH, at: rowTop + padV }))
-          rowTop += heights[r]
+          const boxes = cells.map((cell, i) => setup([{ text: cell, bold: r === 0 }], { x: L + (i === 0 ? 0 : c1) + padH, w: (i === 0 ? c1 : c2) - 2 * padH, size: S, lineH: pitch }))
+          const h = Math.max(...boxes.map((b) => b.lines.length)) * pitch + 2 * padV
+          const atom = {
+            h, before: 0, after: r === rows.length - 1 ? gap : 0, keepNext: r === 0 || (r === 1 && rows.length > 2),
+            isHead: r === 0, head: null,
+            draw: (top, items) => {
+              if (r === 0) items.push({ kind: 'rect', x: L, y: Y(top + h), w: W, h, fill: TABLE_HEAD })
+              boxes.forEach((b) => b.lines.forEach((_, i) => b.drawLine(i, top + padV + i * pitch, items)))
+              if (r === 0) pushRule(items, L, L + W, top, BORDER, 0.5)
+              pushRule(items, L, L + W, top + h, BORDER, 0.5)
+              ;[L, L + c1, L + W].forEach((vx) => pushVertical(items, vx, top, top + h, BORDER, 0.5))
+            },
+          }
+          if (r === 0) head = atom
+          atom.head = head
+          atoms.push(atom)
         })
-        // the grid, in the template's light grey
-        let lineTop = top
-        rule(L, L + W, lineTop, BORDER, 0.5)
-        heights.forEach((h) => { lineTop += h; rule(L, L + W, lineTop, BORDER, 0.5) })
-        ;[L, L + c1, L + W].forEach((vx) => items.push({ kind: 'line', x1: +vx.toFixed(2), y1: Y(top), x2: +vx.toFixed(2), y2: Y(lineTop), stroke: BORDER, width: 0.5 }))
-        y = lineTop + gap
       }
     }
   }
 
-  // ---- the sign-off (left) and the employee's acknowledgement of receipt (right) ---------------------------------------------------
-  // (the template has the acknowledgement under the signature; side by side saves five lines, and the words are the same)
-  y += 0.35 * S
-  const leftW = 0.36 * W
-  const panelX = L + leftW + 0.04 * W, panelW = W - leftW - 0.04 * W
-  const pad = 0.55 * S
-  const rowTop = y
-  let ly = rowTop
-  ly += paragraph([{ text: model.closing }], { x: L, w: leftW, at: ly })
-  ly += 2.4 * S
-  rule(L, L + Math.min(leftW, 140), ly, BLACK, 0.6)
-  ly += 0.12 * S
-  ly += paragraph([{ text: model.signName, bold: true }], { x: L, w: leftW, at: ly })
-  ly += paragraph([{ text: model.signTitle }], { x: L, w: leftW, at: ly })
-  ly += paragraph([{ text: model.cc }], { x: L, w: leftW, at: ly })
+  // ---- the sign-off, and the employee's acknowledgement of receipt beside it when the paper has one --------------------------------------------------
+  if (model.signName) {
+    const hasAck = Boolean(model.ack)
+    const leftW = (hasAck ? 0.36 : 0.62) * W
+    const pad = 0.55 * S
+    const closing = model.closing ? setup([{ text: model.closing }], { x: L, w: leftW, size: S, lineH: pitch }) : null
+    const name = setup([{ text: model.signName, bold: true }], { x: L, w: leftW, size: S, lineH: pitch })
+    const title = model.signTitle ? setup([{ text: model.signTitle }], { x: L, w: leftW, size: S, lineH: pitch }) : null
+    const cc = model.cc ? setup([{ text: model.cc }], { x: L, w: leftW, size: S, lineH: pitch }) : null
+    const space = model.closing ? 2.4 * S : 0.3 * S                       // room to sign by hand
+    const leftH = (closing ? closing.h : 0) + space + (model.closing ? 0.12 * S : 0) + name.h + (title ? title.h : 0) + (cc ? cc.h : 0)
 
-  let ry = rowTop + pad
-  const inX = panelX + pad, inW = panelW - 2 * pad
-  ry += paragraph([{ text: model.ack.heading, bold: true }], { x: inX, w: inW, at: ry }) + 0.2 * S
-  model.ack.paragraphs.forEach((runs, i) => { ry += paragraph(runs, { x: inX, w: inW, at: ry }) + (i === model.ack.paragraphs.length - 1 ? 0 : 0.2 * S) })
-  ry += pad
-  ;[[panelX, rowTop, panelX + panelW, rowTop], [panelX, ry, panelX + panelW, ry]].forEach(([x1, y1, x2, y2]) => rule(x1, x2, y1, BLUE, 0.75))
-  ;[panelX, panelX + panelW].forEach((vx) => items.push({ kind: 'line', x1: +vx.toFixed(2), y1: Y(rowTop), x2: +vx.toFixed(2), y2: Y(ry), stroke: BLUE, width: 0.75 }))
-  y = Math.max(ly, ry)
+    const panelX = L + leftW + 0.04 * W, panelW = W - leftW - 0.04 * W
+    const inX = panelX + pad, inW = panelW - 2 * pad
+    const ackHead = hasAck ? setup([{ text: model.ack.heading, bold: true }], { x: inX, w: inW, size: S, lineH: pitch }) : null
+    const ackParas = hasAck ? model.ack.paragraphs.map((runs) => setup(runs, { x: inX, w: inW, size: S, lineH: pitch })) : []
+    const rightH = hasAck ? pad + ackHead.h + 0.2 * S + ackParas.reduce((n, p, i) => n + p.h + (i === ackParas.length - 1 ? 0 : 0.2 * S), 0) + pad : 0
+    const h = Math.max(leftH, rightH)
 
-  const bottom = y
-
-  // ---- the footer -------------------------------------------------------------------------------------------------------------
-  const centre = (str, top, fontSize, font, fill) => text(PAGE.w / 2 - width(font, fontSize, str) / 2, top, fontSize * 1.2, fontSize, font, str, fill)
-  centre(model.issued, PAGE.h - 40, 6.5, 'italic', FAINT)
-  centre(model.footer, PAGE.h - 31, 7.5, 'regular', FAINT)
-
-  return { items, bottom: +bottom.toFixed(2), limit, fits: bottom <= limit, size: S }
-}
-
-// The letter with the largest type that lets it fit on the page.
-export function fitLetter(model, { max = BIGGEST, min = SMALLEST, step = 0.25 } = {}) {
-  let last = null
-  for (let s = max; s >= min - 1e-9; s -= step) {
-    last = layoutLetter(model, +s.toFixed(2))
-    if (last.fits) return { ...last, comfortable: last.size >= COMFORT }
+    atoms.push({
+      h, before: model.closing ? 0.5 * S : 1.1 * S, after: 0.5 * S, keepNext: Boolean(model.issued),
+      draw: (top, items) => {
+        let ly = top
+        if (closing) { closing.lines.forEach((_, i) => closing.drawLine(i, ly + i * pitch, items)); ly += closing.h }
+        ly += space
+        if (model.closing) { pushRule(items, L, L + Math.min(leftW, 140), ly, INK, 0.6); ly += 0.12 * S }
+        name.lines.forEach((_, i) => name.drawLine(i, ly + i * pitch, items)); ly += name.h
+        if (title) { title.lines.forEach((_, i) => title.drawLine(i, ly + i * pitch, items)); ly += title.h }
+        if (cc) cc.lines.forEach((_, i) => cc.drawLine(i, ly + i * pitch, items))
+        if (hasAck) {
+          let ry = top + pad
+          ackHead.lines.forEach((_, i) => ackHead.drawLine(i, ry + i * pitch, items)); ry += ackHead.h + 0.2 * S
+          ackParas.forEach((p, k) => { p.lines.forEach((_, i) => p.drawLine(i, ry + i * pitch, items)); ry += p.h + (k === ackParas.length - 1 ? 0 : 0.2 * S) })
+          ry += pad
+          pushRule(items, panelX, panelX + panelW, top, BLUE, 0.75)
+          pushRule(items, panelX, panelX + panelW, ry, BLUE, 0.75)
+          ;[panelX, panelX + panelW].forEach((vx) => pushVertical(items, vx, top, ry, BLUE, 0.75))
+        }
+      },
+    })
+    // the keep-with-previous rule: the last lines before the sign-off go to the next page with it, so a signature never stands alone
+    if (atoms.length >= 2) atoms[atoms.length - 2].keepNext = true
   }
-  return { ...last, comfortable: false }
+  if (model.issued) paragraph([{ text: model.issued, italic: true }], { fill: FAINT, before: 0.2 * S, after: 0 })
+  return atoms
 }
+
+// ---- breaking the atoms into pages --------------------------------------------------------------------------------------------------------
+// Atoms joined by keepNext form a group that stays on one page. A group that does not fit on what is left of the page starts the next one; when a table
+// goes on to a new page its heading row is drawn again. A group taller than a whole page (never in a real letter) is broken anywhere.
+function paginate(atoms) {
+  const pages = []
+  let placed = [], y = 0, prev = null, number = 0
+  const frame = () => (number === 1 ? FRAME.first : FRAME.next)
+  const startPage = () => { number = pages.length + 1; placed = []; pages.push(placed); y = frame().top; prev = null }
+  const spaceAbove = (a, before) => (before ? Math.max(before.after, a.before) : 0)
+  const put = (a) => { const top = y + spaceAbove(a, prev); placed.push({ atom: a, top }); y = top + a.h; prev = a }
+  const endOf = (group, fromY, fromPrev) => { let yy = fromY, pv = fromPrev; for (const a of group) { yy += spaceAbove(a, pv) + a.h; pv = a } return yy }
+  const repeatHead = (a) => { if (a.head && a !== a.head) put(a.head) }
+
+  startPage()
+  let i = 0
+  while (i < atoms.length) {
+    let j = i
+    while (j < atoms.length - 1 && atoms[j].keepNext) j++
+    const group = atoms.slice(i, j + 1)
+    i = j + 1
+    if (endOf(group, y, prev) <= frame().bottom + 1e-6) { group.forEach(put); continue }
+    if (placed.length > 0) { startPage(); repeatHead(group[0]) }
+    if (endOf(group, y, prev) <= frame().bottom + 1e-6) { group.forEach(put); continue }
+    for (const a of group) {
+      if (endOf([a], y, prev) > frame().bottom + 1e-6 && placed.length > 0) { startPage(); repeatHead(a) }
+      put(a)
+    }
+  }
+  return pages
+}
+
+// ---- the result --------------------------------------------------------------------------------------------------------------------------
+// The paper laid out with the text `size` points high:
+//   { pages: [{ number, items }], pageCount, size, fits }       fits: false when it needs more than MAX_PAGES pages
+export function layoutDocument(model, size) {
+  const pages = paginate(buildAtoms(model, size))
+  const count = pages.length
+  return {
+    pages: pages.map((placed, i) => {
+      const items = furniture(i + 1, count)
+      for (const { atom, top } of placed) atom.draw(top, items)
+      return { number: i + 1, items }
+    }),
+    pageCount: count,
+    size,
+    fits: count <= MAX_PAGES,
+  }
+}
+
+// The paper with the largest type that does not cost a page: it is set at 12 points, and made smaller (down to 10 points, in steps of a quarter) only
+// when that saves a page. { pages, pageCount, size, fits, fewest, shrunk }
+//   fewest  the fewest pages the paper can take (at the smallest type)        shrunk  the type is smaller than the largest
+export function fitDocument(model, { max = BIGGEST, min = SMALLEST, step = 0.25, maxPages = MAX_PAGES } = {}) {
+  const smallest = layoutDocument(model, min)
+  const fewest = smallest.pageCount
+  for (let s = max; s > min + 1e-9; s -= step) {
+    const lay = layoutDocument(model, +s.toFixed(2))
+    if (lay.pageCount <= fewest) return { ...lay, fits: fewest <= maxPages, fewest, shrunk: lay.size < max }
+  }
+  return { ...smallest, fits: fewest <= maxPages, fewest, shrunk: min < max }
+}
+
+// the words under the preview and on the form: "2 pages, text 11.5 pt"
+export const describeLayout = (layout) => `${layout.pageCount} ${layout.pageCount === 1 ? 'page' : 'pages'}, text ${layout.size} pt`

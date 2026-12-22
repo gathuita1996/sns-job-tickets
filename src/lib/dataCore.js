@@ -49,6 +49,11 @@ export const TABLES = [
   // Warning letters (Update 55): for safekeeping, never put back (a letter can only be issued by the Director, on the day, and cannot be made again from a file).
   // Only the Director can read them, so this sheet is empty in a file made by any other admin. The words of each letter are in one column as plain text.
   { table: 'warning_letters', sheet: 'Warning Letters', exportOnly: true },
+  // Communications (Update 56): the papers sent to staff (official letters, memos, notices, circulars, directives, other documents, news) and who has opened each one. For safekeeping,
+  // never put back: a paper can only be sent through the database's own function, which writes the number and the date and works out who it goes to, so it cannot be made again
+  // from a file. The Director reads every paper; any other admin reads the news they posted and what was sent to them, so a file made by another admin holds only those.
+  { table: 'communications', sheet: 'Communications', exportOnly: true },
+  { table: 'communication_recipients', sheet: 'Communication Reads', exportOnly: true },
 ]
 export const RESTORABLE = TABLES.filter((t) => !t.exportOnly)
 
@@ -99,6 +104,8 @@ const INFO = {
   code_of_conduct_acceptances: (r, c) => ({ '(info) Staff member': c.name(r.user_id) }),
   code_of_conduct_disagreements: (r, c) => ({ '(info) Staff member': c.name(r.user_id) }),
   warning_letters: (r, c) => ({ '(info) Staff member': c.name(r.member_id) || r.member_name || '', '(info) Issued by': c.name(r.issued_by) }),
+  communications: (r, c) => ({ '(info) Sent by': c.name(r.issued_by) || r.issued_by_name || '' }),
+  communication_recipients: (r, c) => ({ '(info) Staff member': c.name(r.member_id) || r.member_name || '' }),
 }
 
 function addSheet(wb, sheetName, rows, infoFn, ctx) {
@@ -143,6 +150,8 @@ export function buildWorkbook(ExcelJS, data, { includePersonal = false, exported
   about.addRow(['Signed Codes of Conduct', 'Included for safekeeping; a restore does not put them back (each one is signed by its own person)'])
   about.addRow(['Recorded Code of Conduct disagreements', 'Included for safekeeping; a restore does not put them back'])
   about.addRow(['Warning letters', 'Included for safekeeping when the Director makes the file (no other admin can read them); a restore does not put them back'])
+  about.addRow(['Communications', 'Included for safekeeping (the Director reads every one; another admin only the news they posted and what was sent to them); a restore does not put them back'])
+  about.addRow(['Communication reads', 'Who each communication was sent to and when they first opened it; included for safekeeping, a restore does not put it back'])
   about.addRow([])
   about.addRow(['Sheet', 'Records']); about.getRow(about.rowCount).font = { bold: true }
   const profiles = (data.profiles || []).map((p) => (includePersonal ? p : Object.fromEntries(Object.entries(p).filter(([k]) => !PERSONAL_COLUMNS.includes(k)))))

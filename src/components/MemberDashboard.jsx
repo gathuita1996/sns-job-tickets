@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
-import { AlertCircle, ArrowLeft, Plane, Calendar, CheckCircle2, ClipboardCheck, Clipboard, Clock, Eye, Plus, Receipt, UserPlus, Users, Wallet } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Bell, Calendar, CheckCircle2, ClipboardCheck, Clipboard, Clock, Eye, FileSignature, FileText, Inbox, Mail, Newspaper, Plane, Plus, Receipt, ScrollText, Send, UserPlus, Users, Wallet } from 'lucide-react'
 import Header from './Header'
 import ProfileBanner from './ProfileBanner'
 import { ConductBanner } from './CodeOfConduct'
 import { WarningLetterBanner } from './WarningLetters'
+import { CommunicationBanner, CommunicationsView } from './Communications'
+import { KINDS, KIND_PLURAL, countKinds, itemsOfKind } from '../lib/communications'
 import CustomerViewModal from './CustomerViewModal'
 import JobFormModal from './JobForm'
 import JobsTable from './JobsTable'
@@ -20,10 +22,19 @@ import { conductAnswer } from '../lib/codeOfConduct'
 import { MapPin } from 'lucide-react'
 
 
+// the pictures on the Communications choices
+const KIND_ICON = { letter: Mail, memo: FileText, notice: Bell, circular: Send, directive: ScrollText, document: FileSignature, news: Newspaper }
+
 export default function MemberDashboard({ extras, currentUser, jobs, customers, customerIdsWithJobs, expenses, memberNames, places, visits, onAddPlace, onRecordVisit, onDeleteVisit, onLogout, onAddJob, onUpdateJob, onDeleteJob, onAddCustomer, onUpdateProfile, onAddExpense, onAttachReceipt, onDeleteExpense, onViewReceipt, commissionRate }) {
   const [profileRequest, setProfileRequest] = useState(null)
   const leaveSummary = extras && extras.leave && extras.leave.summary
-  const [view, setView] = useState('home') // 'home' | 'all' | 'pending' | 'today' | 'assigned' | 'customers' | 'visits' | 'expenses'
+  const [view, setView] = useState('home') // 'home' | 'all' | 'pending' | 'today' | 'assigned' | 'customers' | 'visits' | 'expenses' | 'comms'
+  // Update 56: Quick access has four tabs (Jobs, Customers, Expenses, Communications); the chosen tab shows its choices beneath it
+  const [quickTab, setQuickTab] = useState('jobs')
+  const [commKind, setCommKind] = useState('all')       // which kind of communication the list shows
+  const comm = (extras && extras.communications) || null
+  const commCounts = useMemo(() => countKinds(comm ? comm.feed : []), [comm])
+  const commItems = useMemo(() => (comm ? itemsOfKind(comm.feed, commKind) : []), [comm, commKind])
   const [periodGranularity, setPeriodGranularity] = useState('day')
   const [periodAnchor, setPeriodAnchor] = useState(() => new Date())
   const [showForm, setShowForm] = useState(false)
@@ -108,6 +119,14 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
   if (printing) return <JobPrintView job={printing} filedByUser={currentUser} coTechnicianNames={(printing.coTechnicians || []).map((id) => memberNames?.[id]?.fullName).filter(Boolean)} onBack={() => setPrinting(null)} />
 
   const viewTitles = { all: 'All my jobs', pending: 'Pending jobs', today: "Today's jobs", assigned: 'Jobs assigned to me', customers: 'My customers' }
+  // the four tabs of Quick access (Expenses only for those who may ask for a purchase)
+  const quickTabs = [
+    { key: 'jobs', label: 'Jobs' },
+    { key: 'customers', label: 'Customers' },
+    ...(canMakePurchases ? [{ key: 'expenses', label: 'Expenses' }] : []),
+    { key: 'communications', label: 'Communications', badge: commCounts.unread },
+  ]
+  const openComms = (kind) => { setCommKind(kind); setView('comms') }
 
   function openNewJob() { setEditingJob(null); setShowForm(true) }
 
@@ -119,6 +138,7 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
         <ProfileBanner missing={profileGate.missing} onOpen={openProfile} />
         <ConductBanner state={conductAnswerNow === 'unsigned' || conductAnswerNow === 'disagreed' ? conductAnswerNow : 'signed'} onOpen={openConduct} />
         <WarningLetterBanner letters={extras && extras.myLetters} onOpened={extras && extras.onOpenLetter} />
+        {comm && <CommunicationBanner items={comm.feed} actions={comm.actions} onSeeAll={() => { setQuickTab('communications'); setCommKind('all'); setView('comms') }} />}
 
         {stats.overdue > 0 && (
           <div className="sns-alert-banner" style={{ marginBottom: '1.25rem' }}>
@@ -141,28 +161,67 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
               <StatCard label="Overdue" value={stats.overdue} icon={AlertCircle} tone="danger" onClick={() => setView('pending')} />
             </div>
 
-            <h2 className="sns-display" style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: '0.75rem' }}>Quick actions</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <NavCard icon={Plus} label="File a new job" description="Log a new job card" onClick={openNewJob} />
-              <NavCard icon={Clipboard} label="All my jobs" description={`${jobs.length} total`} onClick={() => setView('all')} />
-              <NavCard icon={Clock} label="Pending jobs" description={`${pendingJobs.length} waiting`} onClick={() => setView('pending')} badge={stats.overdue} />
-              <NavCard icon={Calendar} label="Jobs today" description={`${todayJobs.length} filed today`} onClick={() => setView('today')} />
-              <NavCard icon={ClipboardCheck} label="Assigned to me" description={`${assignedJobs.length} from admin`} onClick={() => setView('assigned')} />
-              <NavCard icon={UserPlus} label="Record new customer" description={COMMISSION_DEPARTMENTS.includes(currentUser.department) ? `Earn KSh ${commissionRate} commission` : 'Log a lead for follow-up'} onClick={() => setShowCustomerForm(true)} />
-              <NavCard icon={Users} label="My customers" description={`${myCustomers.length} recorded`} onClick={() => setView('customers')} />
-              {isSales && (
-                <NavCard icon={MapPin} label="Field visits" description={`${(visits || []).filter((v) => v.visitedBy === currentUser.id).length} visits recorded · where to go next`} onClick={() => setView('visits')} badge={revisitCount} />
-              )}
+            <div className="sns-quick-head">
+              <h2 className="sns-display" style={{ fontSize: '1.05rem', fontWeight: 700 }}>Quick access</h2>
               {!(leaveSummary && leaveSummary.eligible === false) && (
-                <NavCard icon={Plane} label="My leave" description={leaveSummary ? `${leaveSummary.remaining} days left` : 'Apply for leave'} onClick={() => setProfileRequest({ tab: 'leave', n: Date.now() })} />
+                <button type="button" className="sns-btn-link" onClick={() => setProfileRequest({ tab: 'leave', n: Date.now() })} data-quick-leave="true" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <Plane size={15} aria-hidden="true" /> My leave{leaveSummary ? ` · ${leaveSummary.remaining} days left` : ''}
+                </button>
               )}
-              {canMakePurchases && (
+            </div>
+            <div className="sns-tabs-span sns-border-b" role="tablist" aria-label="Quick access" style={{ marginBottom: '1rem' }} data-quick-tabs="true">
+              {quickTabs.map((t) => (
+                <button key={t.key} type="button" role="tab" id={`quick-tab-${t.key}`} aria-selected={quickTab === t.key} aria-controls="quick-panel" className={`sns-tab ${quickTab === t.key ? 'active' : ''}`}
+                  onClick={() => setQuickTab(t.key)} data-quick-tab={t.key}>
+                  {t.label}{t.badge > 0 && <span className="sns-badge sns-badge-new" style={{ marginLeft: '0.4rem' }} data-quick-tab-badge={t.badge}>{t.badge}</span>}
+                </button>
+              ))}
+            </div>
+            <div id="quick-panel" role="tabpanel" aria-labelledby={`quick-tab-${quickTab}`} className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-quick-panel={quickTab}>
+              {quickTab === 'jobs' && (
+                <>
+                  <NavCard icon={Plus} label="File a new job" description="Log a new job card" onClick={openNewJob} />
+                  <NavCard icon={Clipboard} label="All my jobs" description={`${jobs.length} total`} onClick={() => setView('all')} />
+                  <NavCard icon={Clock} label="Pending jobs" description={`${pendingJobs.length} waiting`} onClick={() => setView('pending')} badge={stats.overdue} />
+                  <NavCard icon={Calendar} label="Jobs today" description={`${todayJobs.length} filed today`} onClick={() => setView('today')} />
+                  <NavCard icon={ClipboardCheck} label="Assigned to me" description={`${assignedJobs.length} from admin`} onClick={() => setView('assigned')} />
+                </>
+              )}
+              {quickTab === 'customers' && (
+                <>
+                  <NavCard icon={UserPlus} label="Record new customer" description={COMMISSION_DEPARTMENTS.includes(currentUser.department) ? `Earn KSh ${commissionRate} commission` : 'Log a lead for follow-up'} onClick={() => setShowCustomerForm(true)} />
+                  <NavCard icon={Users} label="My customers" description={`${myCustomers.length} recorded`} onClick={() => setView('customers')} />
+                  {isSales && (
+                    <NavCard icon={MapPin} label="Field visits" description={`${(visits || []).filter((v) => v.visitedBy === currentUser.id).length} visits recorded · where to go next`} onClick={() => setView('visits')} badge={revisitCount} />
+                  )}
+                </>
+              )}
+              {quickTab === 'expenses' && canMakePurchases && (
                 <>
                   <NavCard icon={Receipt} label="Submit a purchase" description="Upload a receipt" onClick={() => setShowExpenseForm(true)} />
                   <NavCard icon={Receipt} label="My Expenses/Purchases" description={`${(expenses || []).length} submitted`} onClick={() => setView('expenses')} />
                 </>
               )}
+              {quickTab === 'communications' && (
+                <>
+                  <NavCard icon={Inbox} label="All communications" description={commCounts.all === 0 ? 'Nothing yet' : `${commCounts.all} in all`} badge={commCounts.unread} badgeClass="sns-badge-new" onClick={() => openComms('all')} />
+                  {KINDS.map((k) => (
+                    <NavCard key={k} icon={KIND_ICON[k]} label={KIND_PLURAL[k]} description={commCounts[k] === 0 ? 'None yet' : `${commCounts[k]} received`} badge={commCounts.unreadBy[k]} badgeClass="sns-badge-new" onClick={() => openComms(k)} />
+                  ))}
+                </>
+              )}
             </div>
+          </>
+        ) : view === 'comms' ? (
+          <>
+            <div className="flex items-center gap-3" style={{ marginBottom: '1rem' }}>
+              <button onClick={() => setView('home')} className="sns-btn-secondary" style={{ padding: '0.5rem' }} title="Back to dashboard" aria-label="Back to dashboard"><ArrowLeft size={16} /></button>
+              <h2 className="sns-display" style={{ fontSize: '1.1rem', fontWeight: 700 }}>{commKind === 'all' ? 'All communications' : KIND_PLURAL[commKind]}</h2>
+            </div>
+            {comm && (
+              <CommunicationsView items={commItems} me={comm.me} people={comm.people} loaded={comm.loaded} error={comm.error} actions={comm.actions} canWrite={false}
+                emptyText={commKind === 'all' ? 'You have not received any communications yet.' : `You have not received any ${KIND_PLURAL[commKind].toLowerCase()} yet.`} />
+            )}
           </>
         ) : view === 'customers' ? (
           <>

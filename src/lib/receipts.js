@@ -2,7 +2,7 @@
 // client and the PDF writer are passed in or imported lazily -- so it can be tested without a browser.
 import { dayNumberOfKey, eatDayNumber, eatYear2, formatEatDate, formatEatTime } from './eat.js'
 import { SUBSCRIPTION_DAYS, paymentExpiryKey } from './subscription.js'
-import { formatReceiptMoney, receiptFileName, subscriptionSentence } from './receiptText.js'
+import { RECONNECT_NOTE, formatReceiptMoney, receiptFileName, subscriptionSentence } from './receiptText.js'
 import { mapReceipt } from './mappers.js'
 
 export const RECEIPT_BUCKET = 'customer-receipts'
@@ -92,6 +92,7 @@ export function buildWhatsAppMessage({ firstName, amount, code, paidAt, receiptN
     link,
     '',
     subscriptionSentence(days, expiresOn || paymentExpiryKey(paidAt, days)),
+    RECONNECT_NOTE,
     '',
     'Swahili Net Solution',
     'Fast. Reliable. Always Connected.',

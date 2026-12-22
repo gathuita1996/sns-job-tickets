@@ -1,14 +1,13 @@
 // Update 55: written warning letters.
 //
 // Only the Director can issue one. It is written on the company letterhead from the template "SNS Warning Letter Template" (the words
-// below are the template's own, with the blanks filled from the Director's form), it fits on one page, and once it is issued it can never be
-// edited or deleted: the member gets it in the portal (and by email) and it stays in their profile. This file holds everything that is
+// below are the template's own, with the blanks filled from the Director's form), it is set on as many A4 pages as its words need (Update 56:
+// letterLayout.js, on the new letterhead), and once it is issued it can never be edited or deleted: the member gets it in the portal (and by email) and it stays in their profile. This file holds everything that is
 // plain logic, so that it can be tested without a screen or a database:
 //   * the lists, the limits and the rules for a letter (the database has the same rules in supabase/update-55-migration.sql, and the
 //     tests compare the two);
 //   * a member's standing: green, 1st / 2nd warning (yellow), 3rd warning (red, dismissal);
 //   * the words of the letter, put together from the form (composeLetter). The drawing of the page is in letterLayout.js.
-import { COMPANY } from './codeOfConduct.js'
 import { DAY_MS, dayKeyOf, dayNumberOfKey } from './eat.js'
 
 export const TEMPLATE_VERSION = '2026-12-21'
@@ -47,9 +46,14 @@ export const SUPPORT = { coaching: 'coaching', training: 'training', checkins: '
 export const DAYS_RANGE = { min: 1, max: 30, standard: 7 }
 export const DEPARTMENT_NAME = { sales: 'Sales & Marketing', technical: 'Technical', admin: 'Admin' }
 
+// The job titles the Director picks from on a letter (Update 56). "Other" opens a box to type a title that is not on the list, so any title can
+// still be written. The letter keeps the title as plain words (the same 60 letters at most), so the database does not need to know about the list.
+export const JOB_TITLES = ['ICT Support & Network Officer', 'Office Administrator / Secretary', 'Fiber Technician', 'Sales & Marketing Representative']
+export const JOB_TITLE_OTHER = 'Other'
+
 // ---- the limits ------------------------------------------------------------------------------------------------------------------
-// The most letters each line of words may have. A letter has to fit on one page, so these are not generous; the form shows what is left,
-// and shows the page as it will print. (They are the same numbers as in the database function warning_letter_check.)
+// The most letters each line of words may have. They were chosen so that a letter fits one page; since Update 56 a letter may run over several pages
+// (the database still enforces these numbers); the form shows what is left, and shows the pages as they will print. (They are the same numbers as in the database function warning_letter_check.)
 export const LIMITS = {
   first_name: 40, job_title: 60, issue: 60,
   c_earlier_dates: 120,
@@ -125,6 +129,10 @@ export const departmentName = (department) => DEPARTMENT_NAME[department] || ''
 // one tidy line: spaces, tabs and line breaks round it are taken off, and inside it become single spaces (the database checks the same)
 export const tidy = (s) => String(s == null ? '' : s).replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '')
 export const isTidyLine = (s) => /^[^ \t\r\n]+( [^ \t\r\n]+)*$/.test(s)
+// which entry of the list a title is (capitals and extra spaces do not matter): the title as it is listed, or '' for anything else
+export const listedJobTitle = (title) => { const t = tidy(title).toLowerCase(); return JOB_TITLES.find((j) => j.toLowerCase() === t) || '' }
+// what the dropdown shows for a title: the listed title, "Other" for any other words, and nothing when it is empty
+export const jobTitleChoice = (title) => listedJobTitle(title) || (tidy(title) ? JOB_TITLE_OTHER : '')
 // letters as the database counts them (a picture or emoji is one, not two)
 export const lettersIn = (s) => Array.from(String(s == null ? '' : s)).length
 // a person's name and number as the letter shows them: tidy, only characters the letter can print, and no longer than the database keeps
@@ -200,6 +208,7 @@ export function validateLetter({ level, nature, months, content: draft }, today)
       if (typeof v !== 'string' || !isTidyLine(v)) errors[key] = `${fieldName(key)} is needed.`
       else if (lettersIn(v) > LIMITS[key]) errors[key] = `${fieldName(key)} is too long (${LIMITS[key]} letters at most; it is ${lettersIn(v)}).`
       else if (firstUnprintable(v)) errors[key] = `${fieldName(key)} has a character that cannot be printed in the letter (${JSON.stringify(firstUnprintable(v)).slice(1, -1)}).`
+      else if (key === 'job_title' && v.toLowerCase() === JOB_TITLE_OTHER.toLowerCase()) errors[key] = 'Type the job title itself, not the word "Other".'    // a help on the form only; the database does not need it
     } else if (DATE_FIELDS_PAST.includes(key)) {
       if (typeof v !== 'string' || !isDateKey(v)) errors[key] = `${fieldName(key)} is not a real date.`
       else if (v < '2000-01-01' || (today && v > today)) errors[key] = `${fieldName(key)} cannot be in the future.`
@@ -265,7 +274,7 @@ export function startingDraft({ member, letters = [], today, level }) {
   const dates = mine.map((l) => longDate(l.letterDate))
   const firstWarning = mine.filter((l) => l.level === 1).pop()                    // the most recent first warning
   const content = {
-    delivery: 'email', job_title: member.title || '', first_name: firstNameOf(member.fullName), issue: '',
+    delivery: 'email', job_title: listedJobTitle(member.title) || member.title || '', first_name: firstNameOf(member.fullName), issue: '',
     d_dates: '', d_place: '', d_witnesses: '', d_raised: '', d_explanation: '', d_previous: dates.length ? joinWith(dates) : 'None',
     r_date: '', r_where: '', r_finding: 'inadequate', r_days: DAYS_RANGE.standard, e1: '', e2: '', e3: '', review_date: addDays(today, 30) || '', review_by: '', support: [],
     sign_name: SIGNATORY.name, sign_title: SIGNATORY.title,
@@ -345,7 +354,6 @@ export function composeLetter(letter, { blanks = false } = {}) {
   const number = asShown(letter.memberNumber, NUMBER_MAX)
   const issue = val('issue').toUpperCase()
   return {
-    address: `Ukunda Diani, Kwale County, Kenya | ${COMPANY.phones[0]} | ${COMPANY.email}`,
     ref: formatRef(letter.refYear, letter.refNo),
     date: longDate(letter.letterDate),
     confidential: 'PRIVATE AND CONFIDENTIAL',
@@ -381,7 +389,6 @@ export function composeLetter(letter, { blanks = false } = {}) {
         [{ text: 'If the employee declines to sign: ', italic: true }, { text: `Delivered in the presence\u00a0of\u00a0${blank(14)} on\u00a0${blank(10)}. Witness\u00a0signature:\u00a0${blank(18)}`, italic: true }],
       ],
     },
-    footer: `${COMPANY.name} | Private and Confidential | Page 1`,
     issued: `Issued electronically through the staff portal on ${longDate(letter.letterDate)}.`,
     fileName: `${['Warning-letter', formatRef(letter.refYear, letter.refNo).replace(/\//g, '-'), who.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')].filter(Boolean).join('-')}.pdf`,
   }

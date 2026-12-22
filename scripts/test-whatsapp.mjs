@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { RECEIPT_TEMPLATE, blankNumbers, cleanParam, renderTemplate, templateParams, templatePayload } from '../src/lib/whatsappTemplate.js'
+import { RECEIPT_TEMPLATE, blankNumbers, cleanParam, expiryBlank, renderTemplate, templateParams, templatePayload } from '../src/lib/whatsappTemplate.js'
+import { RECONNECT_NOTE } from '../src/lib/receiptText.js'
 import { explainWhatsappError } from '../src/lib/whatsappErrors.js'
 import { makeReceiptPdf, receiptModel } from '../src/lib/receipts.js'
 import { DEFAULT_API_VERSION, readConfig } from '../netlify/lib/config.mjs'
@@ -169,10 +170,10 @@ await ok('the receipt template: a UTILITY template with the PDF in the header an
 
 await ok('the six blanks are filled with the receipt\'s facts, and the sentence reads right', () => {
   const p = templateParams({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2026-12-21' })
-  assert.deepEqual(p, ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026'])
+  assert.deepEqual(p, ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect'])
   assert.equal(renderTemplate(p), [
     'Hello Amina, thank you for your payment of Ksh 2,000.00 (M-Pesa ref UKL41383DB), received on 21 Nov 2026 at 05:50 PM.', '',
-    'Your receipt, invoice no. SNS/26/1008, is attached. Your internet subscription is valid for 30 days and expires on 21 Dec 2026.', '', 'Thank you.',
+    'Your receipt, invoice no. SNS/26/1008, is attached. Your internet subscription is valid for 30 days and expires on 21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect.', '', 'Thank you.',
   ].join('\n'))
   assert.equal(renderTemplate(p, RECEIPT_TEMPLATE.body), renderTemplate(p))
   assert.equal(renderTemplate(['x'], 'a {{1}} b {{2}}'), 'a x b {{2}}')
@@ -180,6 +181,21 @@ await ok('the six blanks are filled with the receipt\'s facts, and the sentence 
   assert.equal(renderTemplate(RECEIPT_TEMPLATE.samples).includes('{{'), false)
   assert.deepEqual(templateParams({ firstName: '  ', amount: 1, code: 'X', paidAt: PAID, receiptNo: '1', expiresOn: '2026-12-21' })[0], 'there')
   assert.equal(templateParams({ firstName: 'Zuri', amount: 1, code: 'X', paidAt: '2026-12-31T21:30:00Z', receiptNo: '1', expiresOn: '2027-01-30' })[3], '1 Jan 2027 at 12:30 AM')
+})
+
+await ok('the reconnect sentence rides inside the last blank, after the date, so the template Meta approved does not change (Update 56)', () => {
+  assert.equal(expiryBlank('2026-12-21'), '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect')
+  assert.equal(`${expiryBlank('2026-12-21')}.`.slice(-RECONNECT_NOTE.length), RECONNECT_NOTE, 'with the template\'s own full stop it is the same sentence as on the receipt')
+  assert.equal(expiryBlank(''), ''); assert.equal(expiryBlank(null), ''); assert.equal(expiryBlank('2026-02-30'), '')
+  // no date: the blank falls back to a dash, as before, and does not carry a sentence without a date in front of it
+  assert.equal(templateParams({ firstName: 'A', amount: 1, code: 'X', paidAt: PAID, receiptNo: '1', expiresOn: '' })[5], '-')
+  const p = templateParams({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2027-01-05' })
+  assert.equal(p[5], '5 Jan 2027. If your subscription had expired, you may need to switch your router off and on to reconnect')
+  assert.ok(p[5].length < 200 && !/[\n\t\r]/.test(p[5]) && !/ {2}/.test(p[5]) && !/\.$/.test(p[5]), 'whole, one line, and ready for the template\'s own full stop')
+  // the template body itself is the one that was approved: still ends the sentence with a full stop right after the blank
+  assert.ok(/expires on \{\{6\}\}\.\n/.test(RECEIPT_TEMPLATE.body))
+  // what Meta is shown as the sample is what will really go in
+  assert.equal(RECEIPT_TEMPLATE.samples[5], expiryBlank('2026-12-21'))
 })
 
 await ok('a value that goes into a blank never has a line break, a tab, a run of spaces, or nothing at all (WhatsApp refuses those)', () => {
@@ -342,7 +358,7 @@ await ok('sending: the right steps in the right order, with exactly the right th
   assert.equal(w.calls.find((c) => c.path.endsWith('/media')).headers['content-type'], undefined, 'the form\'s own boundary must not be overridden')
   // the token goes in the header, never in the address
   for (const c of graphCalls(w)) { assert.equal(c.headers.authorization, 'Bearer EAAG-token-SECRET'); assert.ok(!c.search.includes('SECRET')) }
-  assert.deepEqual(w.sends, [templatePayload({ to: '254712345678', mediaId: 'MEDIA-777', receiptNo: 'SNS/26/1008', params: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026'] })])
+  assert.deepEqual(w.sends, [templatePayload({ to: '254712345678', mediaId: 'MEDIA-777', receiptNo: 'SNS/26/1008', params: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect'] })])
   assert.equal(w.errors.length, 0)
 })
 

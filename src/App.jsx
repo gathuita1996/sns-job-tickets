@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabaseClient'
-import { mapProfile, mapJob, jobToDbFields, mapCustomer, customerToDbFields, mapExpense, expenseToDbFields, serviceToDbFields, mapStockItem, stockItemToDbFields, mapStockIn, stockInToDbFields, mapStockOut, stockOutToDbFields , mapPlace, placeToDbFields, mapVisit, visitToDbFields, mapBank, bankToDbFields, mapRetrievedRouter, retrievedRouterToDbFields, issueRouterArgs, mapLeaveRequest, mapLeaveAdjustment, mapHoliday, mapDeviceItem, mapContract, contractToDbFields, mapContractChange, mapReceipt, mapReceiptMessage, mapApHost, apHostToDbFields, mapConductAcceptance, conductAcceptanceToDbFields, mapConductDisagreement, conductDisagreementToDbFields, mapWarningLetter, warningLetterToDbFields } from './lib/mappers'
+import { mapProfile, mapJob, jobToDbFields, mapCustomer, customerToDbFields, mapExpense, expenseToDbFields, serviceToDbFields, mapStockItem, stockItemToDbFields, mapStockIn, stockInToDbFields, mapStockOut, stockOutToDbFields , mapPlace, placeToDbFields, mapVisit, visitToDbFields, mapBank, bankToDbFields, mapRetrievedRouter, retrievedRouterToDbFields, issueRouterArgs, mapLeaveRequest, mapLeaveAdjustment, mapHoliday, mapDeviceItem, mapContract, contractToDbFields, mapContractChange, mapReceipt, mapReceiptMessage, mapApHost, apHostToDbFields, mapConductAcceptance, conductAcceptanceToDbFields, mapConductDisagreement, conductDisagreementToDbFields, mapWarningLetter, warningLetterToDbFields, mapCommunication, mapCommunicationRecipient } from './lib/mappers'
 import { apHostErrorMessage, apHostLoadMessage } from './lib/apHosts'
 import { CURRENT_CODE_VERSION, conductErrorMessage, conductLoadMessage, conductState, disagreeErrorMessage } from './lib/codeOfConduct'
 import { fetchAll } from './lib/dataIO'
 import { letterErrorMessage, unopenedLetters } from './lib/warningLetter'
+import { communicationErrorMessage, feedItems, issueParams } from './lib/communications'
 import { sendLetterEmail } from './lib/letterApi'
 import { eatDateKey } from './lib/eat'
 import { processAvatar } from './lib/image'
@@ -39,6 +40,10 @@ export default function App() {
   const [letterRows, setLetterRows] = useState([])               // warning letters (Update 55): a member's own, every one for the Director
   const [lettersLoaded, setLettersLoaded] = useState(false)      // true once they have been read (so nobody is told there are none before we know)
   const [lettersError, setLettersError] = useState('')
+  const [commRows, setCommRows] = useState([])                   // papers sent through Communications (Update 56): what a person may read (the Director every one)
+  const [commRecipients, setCommRecipients] = useState([])       // who each was sent to and who has opened it (a person's own rows; the Director's every row)
+  const [commLoaded, setCommLoaded] = useState(false)            // true once they have been read (so nobody is told there is nothing before we know)
+  const [commError, setCommError] = useState('')
   const [lastBackup, setLastBackup] = useState({ at: null, by: null })
   const [bankDetails, setBankDetails] = useState({})
   const [bankLoaded, setBankLoaded] = useState(false)     // true once the bank details have been read (the profile check needs them)
@@ -114,6 +119,7 @@ export default function App() {
     await refreshBank(profile)
     await refreshConduct()
     await refreshLetters()
+    await refreshCommunications()
     setBooting(false)
   }
 
@@ -171,6 +177,18 @@ export default function App() {
       setLettersError('')
     } catch (error) { setLettersError(letterErrorMessage(error, 'The warning letters could not be loaded. Check the connection and try again.')) }
     setLettersLoaded(true)
+  }
+
+  // Communications (Update 56). The database lets a person read the papers sent to them and the ones they sent, and the Director every one. When update 56
+  // is not in the database yet the tables are missing: that is reported to the people who can send, and everyone else simply sees nothing.
+  async function refreshCommunications() {
+    try {
+      const [papers, rows] = await Promise.all([fetchAll('communications'), fetchAll('communication_recipients')])
+      setCommRows(papers.map(mapCommunication))
+      setCommRecipients(rows.map(mapCommunicationRecipient))
+      setCommError('')
+    } catch (error) { setCommError(communicationErrorMessage(error, 'Communications could not be loaded. Check the connection and try again.')) }
+    setCommLoaded(true)
   }
 
   async function refreshPlaces() {
@@ -311,6 +329,10 @@ export default function App() {
         setLetterRows([])
         setLettersLoaded(false)
         setLettersError('')
+        setCommRows([])
+        setCommRecipients([])
+        setCommLoaded(false)
+        setCommError('')
         setBankDetails({})
         setBankLoaded(false)
         setAuthView('login')
@@ -342,11 +364,16 @@ export default function App() {
   // Other admins' backups show up here without a reload, and the leave numbers refresh when the window regains focus.
   useEffect(() => {
     if (!currentUser) return undefined
-    const onFocus = () => { if (currentUserRef.current) { refreshLeave(); refreshLetters(); if (currentUserRef.current.role === 'admin') { refreshAppSettings(); refreshReceipts(); refreshReceiptMessages(); refreshApHosts(); refreshConduct() } } }
+    const onFocus = () => { if (currentUserRef.current) { refreshLeave(); refreshLetters(); refreshCommunications(); if (currentUserRef.current.role === 'admin') { refreshAppSettings(); refreshReceipts(); refreshReceiptMessages(); refreshApHosts(); refreshConduct() } } }
     window.addEventListener('focus', onFocus)
     let channel = null, receiptsChannel = null
     // a letter issued to (or opened by, or withdrawn for) this person shows up without a reload; the database only tells each person about their own
     const lettersChannel = supabase.channel('letters-realtime').on('postgres_changes', { event: '*', schema: 'public', table: 'warning_letters' }, () => refreshLetters()).subscribe()
+    // the same for a communication sent to this person (Update 56): the notice and the unread count appear without a reload
+    const commChannel = supabase.channel('communications-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'communications' }, () => refreshCommunications())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'communication_recipients' }, () => refreshCommunications())
+      .subscribe()
     if (currentUser.role === 'admin') {
       channel = supabase.channel('settings-realtime').on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, () => refreshAppSettings()).subscribe()
       // a receipt sent (or deleted) by another admin changes who is Active, so the list follows it
@@ -356,7 +383,7 @@ export default function App() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'receipt_messages' }, () => refreshReceiptMessages())
         .subscribe()
     }
-    return () => { window.removeEventListener('focus', onFocus); if (channel) supabase.removeChannel(channel); if (receiptsChannel) supabase.removeChannel(receiptsChannel); supabase.removeChannel(lettersChannel) }
+    return () => { window.removeEventListener('focus', onFocus); if (channel) supabase.removeChannel(channel); if (receiptsChannel) supabase.removeChannel(receiptsChannel); supabase.removeChannel(lettersChannel); supabase.removeChannel(commChannel) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id])
 
@@ -638,6 +665,36 @@ export default function App() {
     if (error) return { ok: false, message: letterErrorMessage(error, 'The letter could not be withdrawn. Please try again.') }
     showToast('The letter was withdrawn.')
     await refreshLetters()
+    return { ok: true }
+  }
+
+  // ---- Communications (Update 56) ----------------------------------------------------------------------------------------------------------------
+  // Sending: only the Director can send the six official kinds and any admin can post news (the database refuses everyone else). The database checks every
+  // word again, writes the date, the number and the sender's name, and works out who it goes to. Answers { ok, message?, communication? }.
+  async function handleIssueCommunication(clean) {
+    const { data, error } = await supabase.rpc('issue_communication', issueParams(clean))
+    if (error) {
+      await refreshCommunications()
+      return { ok: false, message: communicationErrorMessage(error) }
+    }
+    await refreshCommunications()
+    const row = Array.isArray(data) ? data[0] : data
+    return { ok: true, communication: row ? mapCommunication(row) : null }
+  }
+
+  // A person opening a paper that was sent to them: the database remembers the first time (that is what takes away the "New" mark and tells the Director it was read)
+  async function handleViewCommunication(item) {
+    if (!item || item.source !== 'communication' || !item.toMe || !item.unread) return
+    const { error } = await supabase.rpc('mark_communication_viewed', { p_id: item.id })
+    if (!error) await refreshCommunications()
+  }
+
+  // Taking a paper back (sent by mistake, for example): it stays in the list, marked as withdrawn, with the reason
+  async function handleWithdrawCommunication(item, reason) {
+    const { error } = await supabase.rpc('withdraw_communication', { p_id: item.id, p_reason: reason })
+    if (error) return { ok: false, message: communicationErrorMessage(error, 'It could not be withdrawn. Please try again.') }
+    showToast('It was withdrawn.')
+    await refreshCommunications()
     return { ok: true }
   }
 
@@ -1095,7 +1152,7 @@ export default function App() {
 
   // After an import or restore: reload everything the admin sees.
   async function handleDataChanged() {
-    await Promise.all([refreshJobs(), refreshCustomers(), refreshExpenses(), refreshRetrievedRouters(), refreshLeave(), refreshContracts(), refreshBank(), refreshUsers(), refreshStockItems(), refreshStockIn(), refreshStockOut(), refreshPlaces(), refreshVisits(), refreshReceipts(), refreshReceiptMessages(), refreshApHosts(), refreshConduct(), refreshLetters()])
+    await Promise.all([refreshJobs(), refreshCustomers(), refreshExpenses(), refreshRetrievedRouters(), refreshLeave(), refreshContracts(), refreshBank(), refreshUsers(), refreshStockItems(), refreshStockIn(), refreshStockOut(), refreshPlaces(), refreshVisits(), refreshReceipts(), refreshReceiptMessages(), refreshApHosts(), refreshConduct(), refreshLetters(), refreshCommunications()])
   }
 
   async function handleAddStockIn(formData) {
@@ -1274,7 +1331,16 @@ export default function App() {
   const todayKey = eatDateKey(new Date())
   const myLetters = letterRows.filter((l) => l.memberId === currentUser.id)
   const myUnopened = unopenedLetters(myLetters, currentUser.id).filter((l) => !l.withdrawnAt)
+  // Update 56: what the signed-in person reads in Communications (the papers sent to them, and the ones they sent; the Director every paper) with the
+  // warning letters among the official letters; and, for the Director's pages about one member, what was sent to that member
+  const feed = feedItems({ communications: commRows, recipients: commRecipients, letters: currentUser.isDirector ? letterRows : myLetters, meId: currentUser.id })
+  const communications = {
+    feed, people: allUsers, loaded: commLoaded, error: commError, me: currentUser,
+    actions: { onIssue: handleIssueCommunication, onViewed: handleViewCommunication, onOpenLetter: handleOpenLetter, onWithdraw: handleWithdrawCommunication },
+    forMember: (memberId) => feedItems({ communications: commRows, recipients: commRecipients, letters: [], meId: memberId }).filter((i) => i.toMe),
+  }
   const extras = {
+    communications,
     myLetters, onOpenLetter: handleOpenLetter,
     letters: currentUser.isDirector ? { rows: letterRows, loaded: lettersLoaded, error: lettersError, today: todayKey, onIssue: handleIssueLetter, onWithdraw: handleWithdrawLetter, onResend: handleResendLetterEmail } : null,
     lastBackup, bankDetails, bankKnown: bankLoaded, onBackupRecorded: handleBackupRecorded,

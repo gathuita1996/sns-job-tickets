@@ -1,5 +1,5 @@
 // The few words and numbers of a receipt that the rest of the app needs without drawing the receipt: the amount as it is
-// written, the file name, and the sentences about how long the subscription runs and when it expires. Kept apart from the
+// written, the file name, and the sentences about how long the subscription runs, when it expires and what to do if it had run out. Kept apart from the
 // drawing code (receiptLayout.js) so that the screens that only need these do not load the PDF writer.
 import { SUBSCRIPTION_DAYS } from './subscription.js'
 import { formatDayKey } from './eat.js'
@@ -29,6 +29,11 @@ export function expiryNote(expiresOn) {
   const date = formatDayKey(expiresOn)
   return date ? `It expires on ${date}.` : ''
 }
+
+// What a customer does when their subscription had run out before they paid (Update 56). It is on every receipt and in every WhatsApp
+// message, worded as an "if": the system only knows the receipts that were sent through it, so it cannot always tell that a customer
+// had lapsed, and anyone whose subscription was still running just ignores it.
+export const RECONNECT_NOTE = 'If your subscription had expired, you may need to switch your router off and on to reconnect.'
 
 // Both in one sentence, as sent on WhatsApp: "Your internet subscription is valid for 30 days and expires on 21 Dec 2026."
 export function subscriptionSentence(days = SUBSCRIPTION_DAYS, expiresOn) {

@@ -239,16 +239,16 @@ export function PeriodSelector({ granularity, anchor, onGranularityChange, onAnc
   )
 }
 
-export function NavCard({ icon: Icon, label, description, onClick, badge }) {
+export function NavCard({ icon: Icon, label, description, onClick, badge, badgeClass = 'sns-badge-overdue' }) {
   return (
     <button type="button" className="sns-nav-card" onClick={onClick}>
       <div className="flex items-center justify-between" style={{ width: '100%' }}>
         <div className="sns-nav-icon"><Icon size={19} /></div>
-        {badge != null && badge > 0 && <span className="sns-badge sns-badge-overdue">{badge}</span>}
+        {badge != null && badge > 0 && <span className={`sns-badge ${badgeClass}`}>{badge}</span>}
       </div>
       <div style={{ minWidth: 0, maxWidth: '100%' }}>
         <p style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.15rem', overflowWrap: 'anywhere' }}>{label}</p>
-        <p style={{ fontSize: '0.78rem', color: 'var(--ink-faint)', overflowWrap: 'anywhere' }}>{description}</p>
+        <p style={{ fontSize: '0.78rem', color: 'var(--nav-card-desc, var(--ink-faint))', overflowWrap: 'anywhere' }}>{description}</p>
       </div>
     </button>
   )

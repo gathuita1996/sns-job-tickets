@@ -272,7 +272,9 @@ await ok('the attachment is the letter as a PDF, byte for byte the file the port
   assert.equal(attachments[0].filename, expected.fileName)
   const bytes = Buffer.from(attachments[0].content, 'base64')
   assert.equal(Buffer.compare(bytes, Buffer.from(expected.bytes)), 0, 'the same bytes the browser makes')
-  assert.ok(bytes.subarray(0, 5).toString() === '%PDF-' && (bytes.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length === 1, 'one page')
+  const pages = (bytes.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length
+  assert.ok(bytes.subarray(0, 5).toString() === '%PDF-' && pages === expected.pageCount && pages >= 1, `a PDF with the ${expected.pageCount} pages the portal shows (Update 56: as many pages as the letter needs)`)
+  assert.equal((bytes.toString('latin1').match(/\/Subtype\s*\/Image/g) || []).length, 3, 'with the letterhead\'s three pictures')
 })
 
 await ok('the From address is the one set in ALERT_EMAIL_FROM (a verified domain); the reply-to is left out when the Director has no usable address', async () => {

@@ -406,6 +406,20 @@ export function warningLetterToDbFields(memberId, { level, nature, months, conte
   return { member_id: memberId, level, nature, months, content }
 }
 
+// A paper sent through Communications (Update 56), and the row that says a person it was sent to has opened it.
+export function mapCommunication(row) {
+  return {
+    id: row.id, kind: row.kind, title: row.title || '', body: row.body || '', audience: row.audience, department: row.department || '', addressee: row.addressee || '',
+    refYear: row.ref_year == null ? null : Number(row.ref_year), refNo: row.ref_no == null ? null : Number(row.ref_no), letterDate: row.letter_date,
+    signName: row.sign_name || '', signTitle: row.sign_title || '',
+    issuedBy: row.issued_by || null, issuedByName: row.issued_by_name || '', issuedAt: row.issued_at, recipientCount: Number(row.recipient_count) || 0,
+    withdrawnAt: row.withdrawn_at || null, withdrawnBy: row.withdrawn_by || null, withdrawReason: row.withdraw_reason || '',
+  }
+}
+export function mapCommunicationRecipient(row) {
+  return { communicationId: row.communication_id, memberId: row.member_id, memberName: row.member_name || '', viewedAt: row.viewed_at || null }
+}
+
 export function mapDeviceItem(row) { return { id: row.id, name: row.item_name } }
 
 export function mapContract(row) {

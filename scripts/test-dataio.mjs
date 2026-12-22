@@ -47,6 +47,15 @@ const data = {
       content: { delivery: 'email', job_title: 'Technician', first_name: 'Tim', att_not: ['notify', 'reason'] }, issued_by: A, issued_at: ts, viewed_at: null, withdrawn_at: null, withdrawn_by: null, withdraw_reason: null, emailed_at: ts, email_to: 'tim@example.com', email_error: null, email_attempts: 1 },
     { id: 2, member_id: null, ref_year: 2026, ref_no: 2, level: 2, nature: 'misconduct', months: 12, letter_date: '2026-12-22', valid_until: '2027-12-21', template_version: '2026-12-21', member_name: 'Former Person', member_department: 'sales', member_number: null,
       content: { delivery: 'hand', job_title: 'Sales Agent', first_name: 'Former' }, issued_by: A, issued_at: ts, viewed_at: ts, withdrawn_at: null, withdrawn_by: null, withdraw_reason: null, emailed_at: null, email_to: null, email_error: 'No email address', email_attempts: 1 }],
+  // Update 56: a memo sent to two people (one has opened it, the other person has since been deleted) and a piece of news (nobody to read it, so no rows)
+  communications: [
+    { id: 1, kind: 'memo', title: 'Staff meeting on Friday', body: 'All staff are asked to attend.\n\nPlease be on time.', audience: 'all', department: null, addressee: 'All staff', ref_year: 2026, ref_no: 1, letter_date: '2026-12-22', sign_name: 'Florian Musau', sign_title: 'Managing Director, Swahili Net Solution',
+      issued_by: A, issued_by_name: 'Boss Admin', issued_at: ts, recipient_count: 2, withdrawn_at: null, withdrawn_by: null, withdraw_reason: null },
+    { id: 2, kind: 'news', title: 'The office is closed on Friday', body: 'The office is closed all day on Friday.', audience: 'all', department: null, addressee: 'All staff', ref_year: null, ref_no: null, letter_date: '2026-12-22', sign_name: null, sign_title: null,
+      issued_by: A, issued_by_name: 'Boss Admin', issued_at: ts, recipient_count: 0, withdrawn_at: ts, withdrawn_by: A, withdraw_reason: 'Posted by mistake' }],
+  communication_recipients: [
+    { id: 1, communication_id: 1, member_id: S, member_name: 'Sam Sales Mwangi', viewed_at: ts },
+    { id: 2, communication_id: 1, member_id: null, member_name: 'Former Person', viewed_at: null }],
   non_working_days: [{ id: 1, day: '2026-10-20', name: 'Mashujaa Day', created_by: A, created_at: ts }],
   leave_requests: [{ id: 1, member_id: S, start_date: '2026-11-03', end_date: '2026-11-05', days: 3, leave_year: 2026, reason: 'Family', status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: S, no_notice: false },
     { id: 2, member_id: T, start_date: '2026-11-10', end_date: '2026-11-18', days: 8, leave_year: 2026, reason: null, status: 'approved', requested_at: ts, decided_by: A, decided_at: ts, decision_note: null, cancelled_by: null, cancelled_at: null, created_by: T, no_notice: false },
@@ -331,7 +340,7 @@ await ok('signed Codes of Conduct are never restored: not sent to the database, 
   assert.ok(!p.sheets.some((x) => x.sheet === 'Code of Conduct'))
   const d = fakeClient(); await core.runRestore({ parsed, users: users3, adminId: 'N-A', client: d, isDirector: true })
   assert.ok(!d.calls.includes('code_of_conduct_acceptances'))
-  assert.deepEqual(core.RESTORABLE.map((t) => t.table), core.TABLES.filter((t) => !['code_of_conduct_acceptances', 'code_of_conduct_disagreements', 'warning_letters'].includes(t.table)).map((t) => t.table))
+  assert.deepEqual(core.RESTORABLE.map((t) => t.table), core.TABLES.filter((t) => !['code_of_conduct_acceptances', 'code_of_conduct_disagreements', 'warning_letters', 'communications', 'communication_recipients'].includes(t.table)).map((t) => t.table))
 })
 await ok('recorded Disagree answers and warning letters (Update 55) are in the file for safekeeping and are never restored', async () => {
   assert.equal(core.TABLES.find((t) => t.table === 'code_of_conduct_disagreements').sheet, 'Code Disagreements')
@@ -352,6 +361,26 @@ await ok('recorded Disagree answers and warning letters (Update 55) are in the f
   assert.equal(lw.getRow(3).getCell(lh.indexOf('(info) Staff member')).value, 'Former Person', 'a letter whose person is gone names them from the letter itself')
   const about = []; wb2.getWorksheet('About this file').eachRow((row) => about.push(String(row.getCell(1).value || '')))
   assert.ok(about.includes('Warning letters') && about.includes('Recorded Code of Conduct disagreements'))
+})
+await ok('communications (Update 56) are in the file for safekeeping with who sent them and who opened them, and are never restored', async () => {
+  assert.equal(core.TABLES.find((t) => t.table === 'communications').sheet, 'Communications')
+  assert.equal(core.TABLES.find((t) => t.table === 'communication_recipients').sheet, 'Communication Reads')
+  for (const t of ['communications', 'communication_recipients']) {
+    assert.equal(core.TABLES.find((x) => x.table === t).exportOnly, true, `${t} is export-only`)
+    assert.ok(!client.calls.includes(t) && !(t in report.tables), `${t} is not sent to the database on a restore`)
+    assert.ok(!core.RESTORABLE.some((x) => x.table === t))
+  }
+  assert.equal(parsed.rows.communications.length, 2)
+  assert.deepEqual(parsed.rows.communications.map((r) => [r.kind, r.ref_no ?? null, r.withdraw_reason ?? null]), [['memo', 1, null], ['news', null, 'Posted by mistake']])
+  assert.equal(parsed.rows.communications[0].body, 'All staff are asked to attend.\n\nPlease be on time.', 'the words keep their line breaks')
+  assert.equal(parsed.rows.communication_recipients.length, 2)
+  const cw = wb2.getWorksheet('Communications'); const ch = []; cw.getRow(1).eachCell((c, i) => { ch[i] = c.value })
+  assert.equal(cw.getRow(2).getCell(ch.indexOf('(info) Sent by')).value, 'Boss Admin')
+  const rw = wb2.getWorksheet('Communication Reads'); const rh = []; rw.getRow(1).eachCell((c, i) => { rh[i] = c.value })
+  assert.equal(rw.getRow(2).getCell(rh.indexOf('(info) Staff member')).value, 'Sam Sales')
+  assert.equal(rw.getRow(3).getCell(rh.indexOf('(info) Staff member')).value, 'Former Person', 'a person who is gone is named from the row itself')
+  const about = []; wb2.getWorksheet('About this file').eachRow((row) => about.push(String(row.getCell(1).value || '')))
+  assert.ok(about.includes('Communications') && about.includes('Communication reads'))
 })
 await ok('an absence without notice survives the backup: the flag is in the Leave Requests sheet and goes back in with the row', async () => {
   assert.equal(parsed.rows.leave_requests[2].no_notice, true)

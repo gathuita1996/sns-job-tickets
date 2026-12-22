@@ -13,9 +13,9 @@ import { addDaysToKey, dayKeyOf, dayNumberOfKey, eatDateKey, eatDayNumber, eatTo
 import { ENDING_SOON_DAYS, SUBSCRIPTION_DAYS, describeSubscription, endLabel, expiryKeyOf, groupReceipts, paymentExpiryKey, subscriptionFor, subscriptionMap, subscriptionOf, suggestExpiry } from '../src/lib/subscription.js'
 import { formatWhatsappNumber, whatsappNumber } from '../src/lib/phone.js'
 import { openPendingWindow } from '../src/lib/whatsapp.js'
-import { expiryNote, formatReceiptMoney, receiptFileName, subscriptionNote, subscriptionSentence } from '../src/lib/receiptText.js'
+import { RECONNECT_NOTE, expiryNote, formatReceiptMoney, receiptFileName, subscriptionNote, subscriptionSentence } from '../src/lib/receiptText.js'
 import { LAST_NUMBER_USED, MAX_EXPIRY_DAYS, RECEIPT_BUCKET, RECEIPT_PREFIX, ReceiptError, buildWhatsAppMessage, checkReceiptNo, customerDisplayName, deleteReceipt, ensureReceiptFile, issueReceipt, linkForReceipt, checkExpiry, makeReceiptPdf, messageForReceipt, modelFromReceipt, namesAlike, planReceiptFile, receiptModel, suggestReceiptNo, whatsappUrl } from '../src/lib/receipts.js'
-import { buildReceiptLayout } from '../src/lib/receiptLayout.js'
+import { buildReceiptLayout, textWidth } from '../src/lib/receiptLayout.js'
 import { mapReceipt, mapReceiptMessage } from '../src/lib/mappers.js'
 
 let n = 0
@@ -524,6 +524,13 @@ await ok('the note under the receipt says it is valid for 30 days and when it ex
   assert.ok(!/from the date of payment|Valid until/i.test(subscriptionNote() + expiryNote('2026-12-21') + subscriptionSentence(30, '2026-12-21')), 'the old wording is gone')
 })
 
+await ok('the line for a customer whose subscription had run out is short, plain and says exactly what to do (Update 56)', () => {
+  assert.equal(RECONNECT_NOTE, 'If your subscription had expired, you may need to switch your router off and on to reconnect.')
+  assert.ok(RECONNECT_NOTE.length <= 100 && RECONNECT_NOTE.split(' ').length <= 20, 'short')
+  assert.ok(/^If your subscription had expired/.test(RECONNECT_NOTE) && /router off and on/.test(RECONNECT_NOTE) && /reconnect\.$/.test(RECONNECT_NOTE))
+  assert.ok(!/[\n\t]/.test(RECONNECT_NOTE) && !/ {2}/.test(RECONNECT_NOTE), 'one clean line, so WhatsApp accepts it inside a blank too')
+})
+
 await ok('amounts and file names are written the way the receipt shows them', () => {
   assert.equal(formatReceiptMoney(2000), 'Ksh 2,000.00')
   assert.equal(formatReceiptMoney('2500.5'), 'Ksh 2,500.50')
@@ -552,6 +559,7 @@ await ok('the WhatsApp message carries every fact, the link, and when the subscr
     LINK,
     '',
     'Your internet subscription is valid for 30 days and expires on 21 Dec 2026.',
+    'If your subscription had expired, you may need to switch your router off and on to reconnect.',
     '',
     'Swahili Net Solution',
     'Fast. Reliable. Always Connected.',
@@ -586,8 +594,24 @@ const texts = (m) => buildReceiptLayout(m).filter((i) => i.kind === 'text').map(
 
 await ok('the receipt page shows the customer, the invoice number, the code, the amount, the exact date and time, and the note', () => {
   const all = texts(model).join('\n')
-  for (const want of ['Amina Hassan', 'SNS/26/1008', 'UKL41383DB', 'Ksh 2,000.00', '21 Nov 2026 05:50 PM', 'Your internet subscription is valid for 30 days.', 'It expires on 21 Dec 2026.']) assert.ok(all.includes(want), `missing: ${want}\n${all}`)
+  for (const want of ['Amina Hassan', 'SNS/26/1008', 'UKL41383DB', 'Ksh 2,000.00', '21 Nov 2026 05:50 PM', 'Your internet subscription is valid for 30 days.', 'It expires on 21 Dec 2026.', RECONNECT_NOTE]) assert.ok(all.includes(want), `missing: ${want}\n${all}`)
   assert.ok(!/from the date of payment|Valid until/i.test(all), 'the old wording is gone')
+})
+
+await ok('the note box holds all its lines (the blue bar runs from above NOTE to below the last line), the last line fits the page, and nothing else is in its way (Update 56)', () => {
+  const items = buildReceiptLayout(model)
+  const textOf = (str) => items.find((i) => i.kind === 'text' && i.text === str)
+  const label = textOf('NOTE'), l1 = textOf('Your internet subscription is valid for 30 days.'), l2 = textOf('It expires on 21 Dec 2026.'), l3 = textOf(RECONNECT_NOTE)
+  assert.ok(label && l1 && l2 && l3)
+  assert.ok(label.y > l1.y && l1.y > l2.y && l2.y > l3.y, 'the lines go down the page in order')
+  const bar = items.find((i) => i.kind === 'rect' && i.x === 43.2 && i.w === 3)
+  assert.ok(bar, 'the blue bar')
+  assert.ok(bar.y < l3.y - 5 && bar.y + bar.h > label.y + 7, `the bar (${bar.y}..${bar.y + bar.h}) holds the lines (${l3.y}..${label.y})`)
+  assert.ok(l3.x + textWidth('regular', l3.size, l3.text) < 568.8, 'the last line does not run off the right edge')
+  assert.ok(l2.y - l3.y >= 13 && l2.y - l3.y <= 16, 'the same spacing as the other lines')
+  const below = items.filter((i) => (i.kind === 'text' || i.kind === 'rect' || i.kind === 'line') && i !== bar && i !== l3 && (i.y !== undefined ? i.y : i.y1) < l3.y + 10 && (i.y !== undefined ? i.y : i.y1) > bar.y - 10 && (i.kind !== 'rect' || i.h > 1))
+  assert.equal(below.length, 0, 'nothing else sits in the note\'s area')
+  assert.ok(bar.y > 130, 'and it ends well above the footer')
 })
 
 await ok('the date the receipt says it expires on is the expiry date of the receipt, which can be later than 30 days when the customer paid early', () => {
@@ -632,7 +656,7 @@ await ok('the PDF is a real, well-formed file: header, every object where the ta
 
 await ok('the words are in the PDF as real text (so it can be searched and read aloud), not a picture of text', async () => {
   const t = asText(await makeReceiptPdf(model, { createdAt: NOW }))
-  for (const want of ['(Amina Hassan) Tj', '(UKL41383DB) Tj', '(Ksh 2,000.00) Tj', '(Your internet subscription is valid for 30 days.) Tj', '(It expires on 21 Dec 2026.) Tj']) assert.ok(t.includes(want), want)
+  for (const want of ['(Amina Hassan) Tj', '(UKL41383DB) Tj', '(Ksh 2,000.00) Tj', '(Your internet subscription is valid for 30 days.) Tj', '(It expires on 21 Dec 2026.) Tj', `(${RECONNECT_NOTE}) Tj`]) assert.ok(t.includes(want), want)
   assert.ok(t.includes('(21 Nov 2026 05:50 PM) Tj'))
 })
 

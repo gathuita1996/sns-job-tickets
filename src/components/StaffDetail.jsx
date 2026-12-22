@@ -5,6 +5,7 @@ import ContractCard from './ContractCard'
 import ContractModal from './ContractModal'
 import { ConductStatus } from './CodeOfConduct'
 import { StandingChip, StaffLetters } from './WarningLetters'
+import { StaffCommunications } from './Communications'
 import { warningLevel } from '../lib/warningLetter'
 import { ConfirmDialog, EmptyState, StatCard, StatusBadge } from './shared'
 import { LEAVE_STATUS_BADGE, LEAVE_STATUS_LABEL, NO_NOTICE_LABEL, absentNowIds, dayCount, formatLeaveRange, leaveYearLabel } from '../lib/leave'
@@ -29,7 +30,7 @@ const Section = ({ title, action, children }) => (
 // One page with everything about one staff member, for the admins.
 //   bankKnown (Update 51): whether the bank details have been read. A member whose profile is not complete gets a notice saying what
 //   is still missing; while the bank details are not known they are left out of that check instead of being reported as empty.
-export default function StaffDetail({ member, bank, bankKnown = false, jobs, customers, expenses, visits, routers, leaveRequests, leaveAdjustments, leaveRow, policy, userMap, commissionRate, onBack, onEdit, onOpenCustomers, onPromote, onToggleTeamLead, onSetDirector, onUpdateDepartment, contract, contractHistory = [], canEditContract = false, onSaveContract, policyDays = 21, conduct = null, letters = null, currentUserId = null }) {
+export default function StaffDetail({ member, bank, bankKnown = false, jobs, customers, expenses, visits, routers, leaveRequests, leaveAdjustments, leaveRow, policy, userMap, commissionRate, onBack, onEdit, onOpenCustomers, onPromote, onToggleTeamLead, onSetDirector, onUpdateDepartment, contract, contractHistory = [], canEditContract = false, onSaveContract, policyDays = 21, conduct = null, letters = null, communications = null, currentUserId = null }) {
   const [editingContract, setEditingContract] = useState(false)
   const [confirm, setConfirm] = useState(null)        // null | 'promote' | 'director'
   const currentDirector = Object.values(userMap || {}).find((u) => u.isDirector)
@@ -137,9 +138,13 @@ export default function StaffDetail({ member, bank, bankKnown = false, jobs, cus
               <Row label="Account name">{bank.accountName}</Row><Row label="Branch">{bank.branch}</Row></>) : <p className="sns-text-soft" style={{ fontSize: '0.85rem' }}>Not provided yet. {member.fullName.split(' ')[0]} can add them under My profile.</p>}
           </Section>
           {letters && !member.isDirector && (
-            <Section title="Warning letters">
+            <Section title="Communications">
               <StaffLetters member={member} letters={letters.rows} today={letters.today} loaded={letters.loaded} error={letters.error} canIssue={member.id !== currentUserId}
                 onIssue={letters.onIssue} onWithdraw={letters.onWithdraw} onResend={letters.onResend} />
+              {communications && (
+                <StaffCommunications member={member} me={communications.me} people={communications.people} loaded={communications.loaded} error={communications.error} actions={communications.actions}
+                  items={communications.forMember(member.id).filter((i) => i.source === 'communication')} />
+              )}
             </Section>
           )}
           {conduct && <Section title="Code of Conduct"><ConductStatus person={member} acceptances={conduct.rows} disagreements={conduct.disagreements || []} loaded={conduct.loaded} error={conduct.error} /></Section>}

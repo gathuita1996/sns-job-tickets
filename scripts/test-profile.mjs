@@ -206,7 +206,8 @@ const mig51 = read('supabase/update-51-migration.sql')                       // 
 const mig52 = read('supabase/update-52-migration.sql')                       // the next update (the reported-fault guard); here it is only checked to come after
 const mig53 = read('supabase/update-53-migration.sql')                       // the update after that (the same guard in its latest form)
 const mig54 = read('supabase/update-54-migration.sql')                       // the update after that (access point hosts, Code of Conduct, absences without notice)
-const mig55 = read('supabase/update-55-migration.sql')                       // the update after that (Disagree record, transport notice, warning letters); the full script ends with it
+const mig55 = read('supabase/update-55-migration.sql')                       // the update after that (Disagree record, transport notice, warning letters)
+const mig56 = read('supabase/update-56-migration.sql')                       // the update after that (Communications); the full script ends with it
 const code51 = mig51.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
 const rebuild = read('supabase/job-card-rebuild.sql')
 const schema = read('supabase/schema.sql')
@@ -276,11 +277,13 @@ await ok('it is safe to run again and changes nobody\'s profile: only functions,
   assert.match(code51, /create trigger trg_require_complete_profile before insert on public\.jobs/)
 })
 
-await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52, 53, 54 and 55', () => {
+await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52, 53, 54, 55 and 56', () => {
   assert.equal(rebuild, schema)
-  assert.ok(rebuild.endsWith(mig55), 'the full script now ends with update 55, which does not touch this update')
-  assert.ok(!/require_complete_profile|profile_is_complete/.test(mig55), 'update 55 leaves the profile rule alone')
-  assert.equal(rebuild.split(mig55).length - 1, 1, 'it carries update 55 once, last')
+  assert.ok(rebuild.endsWith(mig56), 'the full script now ends with update 56, which does not touch this update')
+  assert.ok(!/require_complete_profile|profile_is_complete/.test(mig55) && !/require_complete_profile|profile_is_complete/.test(mig56), 'updates 55 and 56 leave the profile rule alone')
+  assert.equal(rebuild.split(mig56).length - 1, 1, 'it carries update 56 once, last')
+  assert.equal(rebuild.split(mig55).length - 1, 1, 'it carries update 55 once, just before update 56')
+  assert.ok(rebuild.indexOf(mig55) < rebuild.indexOf(mig56), 'and update 56 comes after update 55')
   assert.equal(rebuild.split(mig54).length - 1, 1, 'it carries update 54 once, just before update 55')
   assert.ok(rebuild.indexOf(mig54) < rebuild.indexOf(mig55), 'and update 55 comes after update 54')
   assert.equal(rebuild.split(mig53).length - 1, 1, 'it carries update 53 once, just before update 54')

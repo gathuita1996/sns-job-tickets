@@ -3,7 +3,7 @@
 //
 // The layout copies the receipt template Swahili Net Solution already uses (logo top right, "Receipt" title, the
 // Payment information table, the Invoices covered by this payment table, the faint word behind the page, and the
-// footer), with one addition: the note under the tables about how long the subscription runs.
+// footer), with one addition: the note under the tables about how long the subscription runs and what to do if it had run out.
 //
 // The very same list is drawn two ways -- written into the PDF that is sent to the customer (receiptPdf.js) and drawn
 // on screen as the preview (ReceiptPreview.jsx) -- so what you check on screen is what the customer gets.
@@ -11,9 +11,9 @@ import { HELVETICA, HELVETICA_BOLD } from './pdfMetrics.js'
 import { WATERMARK_PATHS } from './receiptWatermark.js'
 import { formatEatDateTime } from './eat.js'
 import { SUBSCRIPTION_DAYS, paymentExpiryKey } from './subscription.js'
-import { expiryNote, formatReceiptMoney, subscriptionNote } from './receiptText.js'
+import { RECONNECT_NOTE, expiryNote, formatReceiptMoney, subscriptionNote } from './receiptText.js'
 
-export { expiryNote, formatReceiptMoney, receiptFileName, subscriptionNote } from './receiptText.js'
+export { RECONNECT_NOTE, expiryNote, formatReceiptMoney, receiptFileName, subscriptionNote } from './receiptText.js'
 
 export const PAGE = { w: 612, h: 792 }
 export const METHOD = 'M-Pesa'
@@ -110,11 +110,12 @@ export function buildReceiptLayout(m) {
   textRight(rights[1], 435.67, SIZE.body, 'regular', formatReceiptMoney(m.amount))
   textRight(rights[2], 435.67, SIZE.body, 'regular', formatReceiptMoney(0))
 
-  // ---- the note about how long the subscription runs
-  rect(43.2, 366, 3, 46, BLUE)
+  // ---- the note about how long the subscription runs, and what to do if it had run out (Update 56)
+  rect(43.2, 351.5, 3, 60.5, BLUE)
   text(53, 402, 7.5, 'bold', 'NOTE', BLUE)
   text(53, 388, 10, 'bold', subscriptionNote(days))
   text(53, 373.5, 9, 'regular', expiryNote(m.expiresOn || paymentExpiryKey(m.paidAt, days)), SOFT_TEXT)
+  text(53, 359, 9, 'regular', RECONNECT_NOTE, SOFT_TEXT)
 
   // ---- footer
   rect(34.56, 108.26, 543, 0.96, BLUE)

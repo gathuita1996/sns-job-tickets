@@ -134,7 +134,7 @@ A passing problem (the database or Resend not answering for a moment) is tried a
 
 ## Update 55: emailing a warning letter to the member
 
-When the Director issues a warning letter (**Staff**, open the member, **Issue a warning letter**), the member is also **emailed** the letter as a PDF attachment. It is the same one-page letter, on the Swahili Net letterhead, that they can open in the portal under **My profile → Warning letters**. The email is sent by a fourth Netlify function, **warning-letter-email**. It is not on a timer: the app calls it when the letter is issued, and when the Director presses **Send the email** (or **Send the email again**) on the member's page.
+When the Director issues a warning letter (**Staff**, open the member, **Issue a warning letter**), the member is also **emailed** the letter as a PDF attachment. It is the same letter, on the Swahili Net letterhead (since update 56 it takes as many A4 pages as the words need), that they can open in the portal under **My profile → Warning letters**. The email is sent by a fourth Netlify function, **warning-letter-email**. It is not on a timer: the app calls it when the letter is issued, and when the Director presses **Send the email** (or **Send the email again**) on the member's page.
 
 **The email is never required for the letter to work.** If it cannot be sent, the letter is still issued, the member still sees the notice in the portal, and the member's page tells the Director why the email did not go, with a button to send it again.
 

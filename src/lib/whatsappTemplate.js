@@ -7,7 +7,14 @@
 // receipt is sent with it automatically.
 import { SUBSCRIPTION_DAYS } from './subscription.js'
 import { formatDayKey, formatEatDate, formatEatTime } from './eat.js'
-import { formatReceiptMoney, receiptFileName } from './receiptText.js'
+import { RECONNECT_NOTE, formatReceiptMoney, receiptFileName } from './receiptText.js'
+
+// What goes into the last blank (Update 56): the expiry date, then the sentence about reconnecting the router. The template's own full stop
+// ends it, so the sentence has none of its own. It rides inside the blank, so the template Meta already approved does not change.
+export function expiryBlank(expiresOn) {
+  const date = formatDayKey(expiresOn)
+  return date ? `${date}. ${RECONNECT_NOTE.replace(/\.$/, '')}` : ''
+}
 
 export const RECEIPT_TEMPLATE = {
   name: 'sns_payment_receipt',
@@ -23,9 +30,9 @@ export const RECEIPT_TEMPLATE = {
   ].join('\n'),
   footer: 'Swahili Net Solution',
   // what the blanks look like, for the approval form (Meta asks for an example of each)
-  samples: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026'],
+  samples: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', expiryBlank('2026-12-21')],
   // what each blank is, in order
-  fields: ['the customer\'s first name', 'the amount paid', 'the M-Pesa code', 'the date and time of the payment', 'the invoice number', 'the date the subscription expires'],
+  fields: ['the customer\'s first name', 'the amount paid', 'the M-Pesa code', 'the date and time of the payment', 'the invoice number', 'the date the subscription expires, then the sentence about reconnecting the router'],
   sampleDocument: 'Receipt-SNS-26-1008.pdf',
 }
 
@@ -35,7 +42,7 @@ export function cleanParam(value, { fallback = '-', max = 120 } = {}) {
   return (text.length > max ? text.slice(0, max).trim() : text) || fallback
 }
 
-// The values for the six blanks of the receipt template, in order.
+// The values for the six blanks of the receipt template, in order. The last one is the expiry date followed by the reconnect sentence.
 export function templateParams({ firstName, amount, code, paidAt, receiptNo, expiresOn }) {
   return [
     cleanParam(firstName, { fallback: 'there', max: 60 }),
@@ -43,7 +50,7 @@ export function templateParams({ firstName, amount, code, paidAt, receiptNo, exp
     cleanParam(code, { max: 30 }),
     `${formatEatDate(paidAt)} at ${formatEatTime(paidAt)}`,
     cleanParam(receiptNo, { max: 40 }),
-    cleanParam(formatDayKey(expiresOn), { max: 30 }),
+    cleanParam(expiryBlank(expiresOn), { max: 200 }),
   ]
 }
 
