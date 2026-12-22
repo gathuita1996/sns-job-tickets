@@ -1,13 +1,16 @@
 // Update 50: a member must complete their profile before they can file a job.
 //
 // This is the ONE list of what "complete" means for the screens. The database has the same list in public.profile_missing_fields()
-// (supabase/update-51-migration.sql, which replaced the one in update 50) and a test fails if the two ever differ.
+// (supabase/update-57-migration.sql, which replaced the one in update 51, which replaced the one in update 50) and a test fails if
+// the two ever differ.
 //   * Members are held to it. Admins (the Director too) are not.
-//   * Three things are not on the list: the title (only admins show one), the employee number (the admin gives it, a member cannot
-//     set it) and, since Update 51, the SHA number.
+//   * Two things are not on the list: the employee number (the admin gives it, a member cannot set it) and, since Update 51, the SHA
+//     number. The job title joined the list in Update 57 (it is chosen from the company's list; see src/lib/jobTitles.js).
 //
-// To require one more thing, or to stop requiring one: change the list below AND the function in the migration (same keys, same
-// order), then run `npm test`.
+// To require one more thing, or to stop requiring one: change the list below AND the function in the newest migration that defines
+// it (same keys, same order), then run `npm test`.
+
+import { JOB_TITLE_BLANK } from './jobTitles.js'
 
 export const PROFILE_REQUIRED_MESSAGE = 'Please update your profile to file this job.'
 export const PROFILE_INCOMPLETE_HINT = 'profile_incomplete'          // what the database sends back with that message
@@ -20,6 +23,7 @@ export const REQUIRED_PROFILE_FIELDS = [
   { key: 'full_name',      label: 'Full name',          where: 'profile', field: 'fullName' },
   { key: 'username',       label: 'Username',           where: 'profile', field: 'username' },
   { key: 'contact',        label: 'Contact number',     where: 'profile', field: 'contact' },
+  { key: 'title',          label: 'Job title',          where: 'profile', field: 'title' },
   { key: 'gender',         label: 'Gender',             where: 'profile', field: 'gender' },
   { key: 'date_of_birth',  label: 'Date of birth',      where: 'profile', field: 'dateOfBirth' },
   { key: 'id_number',      label: 'National ID number', where: 'profile', field: 'idNumber' },
@@ -84,7 +88,7 @@ export function missingInForm(form, avatarUrl) {
   const errors = {}
   for (const f of REQUIRED_PROFILE_FIELDS) {
     const value = f.field === 'avatarUrl' ? avatarUrl : (form || {})[f.field]
-    if (String(value == null ? '' : value).trim() === '') errors[f.field] = f.field === 'avatarUrl' ? 'Add a profile picture.' : 'Required'
+    if (String(value == null ? '' : value).trim() === '') errors[f.field] = f.field === 'avatarUrl' ? 'Add a profile picture.' : f.field === 'title' ? JOB_TITLE_BLANK : 'Required'
   }
   return errors
 }

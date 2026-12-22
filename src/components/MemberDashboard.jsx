@@ -5,6 +5,7 @@ import ProfileBanner from './ProfileBanner'
 import { ConductBanner } from './CodeOfConduct'
 import { WarningLetterBanner } from './WarningLetters'
 import { CommunicationBanner, CommunicationsView } from './Communications'
+import Collapsible from './Collapsible'
 import { KINDS, KIND_PLURAL, countKinds, itemsOfKind } from '../lib/communications'
 import CustomerViewModal from './CustomerViewModal'
 import JobFormModal from './JobForm'
@@ -203,12 +204,19 @@ export default function MemberDashboard({ extras, currentUser, jobs, customers, 
                 </>
               )}
               {quickTab === 'communications' && (
-                <>
-                  <NavCard icon={Inbox} label="All communications" description={commCounts.all === 0 ? 'Nothing yet' : `${commCounts.all} in all`} badge={commCounts.unread} badgeClass="sns-badge-new" onClick={() => openComms('all')} />
-                  {KINDS.map((k) => (
-                    <NavCard key={k} icon={KIND_ICON[k]} label={KIND_PLURAL[k]} description={commCounts[k] === 0 ? 'None yet' : `${commCounts[k]} received`} badge={commCounts.unreadBy[k]} badgeClass="sns-badge-new" onClick={() => openComms(k)} />
-                  ))}
-                </>
+                // Update 57: the choices stay folded away until the heading is clicked (as "All expenses/purchases" does in the admin portal). The
+                // number of new communications shows on the heading, so a new one is seen without opening it.
+                <div style={{ gridColumn: '1 / -1' }} data-quick-collapsible="communications">
+                  <Collapsible title="Communications" summary={commCounts.all === 0 ? 'Nothing yet' : `${commCounts.all} in all`}
+                    badge={commCounts.unread > 0 ? <span className="sns-badge sns-badge-new" data-comm-unread={commCounts.unread}>{commCounts.unread} new</span> : null}>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" style={{ marginTop: '0.8rem' }} data-quick-comm-choices="true">
+                      <NavCard icon={Inbox} label="All communications" description={commCounts.all === 0 ? 'Nothing yet' : `${commCounts.all} in all`} badge={commCounts.unread} badgeClass="sns-badge-new" onClick={() => openComms('all')} />
+                      {KINDS.map((k) => (
+                        <NavCard key={k} icon={KIND_ICON[k]} label={KIND_PLURAL[k]} description={commCounts[k] === 0 ? 'None yet' : `${commCounts[k]} received`} badge={commCounts.unreadBy[k]} badgeClass="sns-badge-new" onClick={() => openComms(k)} />
+                      ))}
+                    </div>
+                  </Collapsible>
+                </div>
               )}
             </div>
           </>

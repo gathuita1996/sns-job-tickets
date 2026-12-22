@@ -152,6 +152,7 @@ export function buildWorkbook(ExcelJS, data, { includePersonal = false, exported
   about.addRow(['Warning letters', 'Included for safekeeping when the Director makes the file (no other admin can read them); a restore does not put them back'])
   about.addRow(['Communications', 'Included for safekeeping (the Director reads every one; another admin only the news they posted and what was sent to them); a restore does not put them back'])
   about.addRow(['Communication reads', 'Who each communication was sent to and when they first opened it; included for safekeeping, a restore does not put it back'])
+  about.addRow(['News photos', 'Not included (each photo stays in the system; the Communications sheet has a has_photo column that shows which news has one)'])
   about.addRow([])
   about.addRow(['Sheet', 'Records']); about.getRow(about.rowCount).font = { bold: true }
   const profiles = (data.profiles || []).map((p) => (includePersonal ? p : Object.fromEntries(Object.entries(p).filter(([k]) => !PERSONAL_COLUMNS.includes(k)))))

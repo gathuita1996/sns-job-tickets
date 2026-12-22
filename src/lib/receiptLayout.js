@@ -110,12 +110,14 @@ export function buildReceiptLayout(m) {
   textRight(rights[1], 435.67, SIZE.body, 'regular', formatReceiptMoney(m.amount))
   textRight(rights[2], 435.67, SIZE.body, 'regular', formatReceiptMoney(0))
 
-  // ---- the note about how long the subscription runs, and what to do if it had run out (Update 56)
-  rect(43.2, 351.5, 3, 60.5, BLUE)
+  // ---- the note about how long the subscription runs and, when the customer's subscription had expired (the admin ticks it when sending the
+  // receipt), what to do about the router (Update 57). Without the router line the box is the shorter one of before.
+  const expired = m.expired === true
+  rect(43.2, expired ? 351.5 : 366, 3, expired ? 60.5 : 46, BLUE)
   text(53, 402, 7.5, 'bold', 'NOTE', BLUE)
   text(53, 388, 10, 'bold', subscriptionNote(days))
   text(53, 373.5, 9, 'regular', expiryNote(m.expiresOn || paymentExpiryKey(m.paidAt, days)), SOFT_TEXT)
-  text(53, 359, 9, 'regular', RECONNECT_NOTE, SOFT_TEXT)
+  if (expired) text(53, 359, 9, 'regular', RECONNECT_NOTE, SOFT_TEXT)
 
   // ---- footer
   rect(34.56, 108.26, 543, 0.96, BLUE)

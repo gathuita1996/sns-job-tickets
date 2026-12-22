@@ -221,7 +221,7 @@ const screen = read('src/components/CodeOfConduct.jsx')
 const dataCore = read('src/lib/dataCore.js')
 
 await ok('the app records the answer in the right table with only the person, version and reason, then reads the answers again', () => {
-  const fn = app.slice(app.indexOf('async function handleDisagreeConduct'), app.indexOf('// Marks every one of a member'))
+  const fn = app.slice(app.indexOf('async function handleDisagreeConduct'), app.indexOf('// ---- Warning letters (Update 55)'))     // just that function (it ends where the next part of the file begins)
   assert.ok(fn.includes("supabase.from('code_of_conduct_disagreements').insert(conductDisagreementToDbFields(me.id, CURRENT_CODE_VERSION, reason))"))
   assert.ok(fn.includes('disagreeErrorMessage(error)'))
   assert.ok(fn.includes("showToast('Your answer was recorded.')"))

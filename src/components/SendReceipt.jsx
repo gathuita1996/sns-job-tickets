@@ -6,7 +6,7 @@ import { FormField } from './shared'
 import { parseMpesaMessage } from '../lib/mpesa'
 import { addDaysToKey, eatDateKey, endOfDayKey, formatDayKey, formatEatDate, formatEatDateTime, formatEatTime } from '../lib/eat'
 import { SUBSCRIPTION_DAYS, describeSubscription, groupReceipts, subscriptionOf, suggestExpiry } from '../lib/subscription'
-import { formatWhatsappNumber, whatsappNumber } from '../lib/phone'
+import { OFFICIAL_WHATSAPP, formatWhatsappNumber, whatsappNumber } from '../lib/phone'
 import { openPendingWindow } from '../lib/whatsapp'
 import { MAX_EXPIRY_DAYS, buildWhatsAppMessage, checkExpiry, checkReceiptNo, customerDisplayName, issueReceipt, namesAlike, planReceiptFile, receiptModel, suggestReceiptNo, whatsappUrl } from '../lib/receipts'
 import { formatReceiptMoney, receiptFileName } from '../lib/receiptText'
@@ -43,6 +43,7 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
   const [noError, setNoError] = useState('')
   const [expiresOn, setExpiresOn] = useState('')         // the date the subscription runs through, "2026-12-21"
   const [suggestion, setSuggestion] = useState(null)     // what suggestExpiry worked out for this payment
+  const [expired, setExpired] = useState(false)          // the customer's subscription had expired when they paid: the receipt then tells them to restart the router (Update 57)
   const [expiryError, setExpiryError] = useState('')
   const [plan, setPlan] = useState(null)                 // where the PDF will be kept and the link to it
   const [byHand, setByHand] = useState(false)            // the person chose to open WhatsApp themselves even though sending is automatic
@@ -94,6 +95,7 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
     // the expiry date: 30 days after the payment, or after what the customer still had left when they paid again early
     const s = suggestExpiry({ paidAt: parsed.payment.paidAt, days: SUBSCRIPTION_DAYS, receipts: mine })
     setSuggestion(s); setExpiresOn(s.key); setExpiryError('')
+    setExpired(s.expired === true)                    // a suggestion only: the box on the next screen is the admin's to tick or untick
     setStage('check')
   }
 
@@ -120,10 +122,10 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
   }
 
   const sendsAutomatically = apiReady && !byHand
-  const message = useMemo(() => (payment && plan ? buildWhatsAppMessage({ firstName: customer.firstName, amount: payment.amount, code: payment.code, paidAt: payment.paidAt, receiptNo, days: SUBSCRIPTION_DAYS, expiresOn, link: plan.link }) : ''), [payment, plan, receiptNo, customer.firstName, expiresOn])
-  const model = useMemo(() => (payment ? receiptModel({ customerName: name, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo: receiptNo || '—', days: SUBSCRIPTION_DAYS, expiresOn: expiresOn || undefined }) : null), [payment, name, receiptNo, expiresOn])
+  const message = useMemo(() => (payment && plan ? buildWhatsAppMessage({ firstName: customer.firstName, amount: payment.amount, code: payment.code, paidAt: payment.paidAt, receiptNo, days: SUBSCRIPTION_DAYS, expiresOn, link: plan.link, expired }) : ''), [payment, plan, receiptNo, customer.firstName, expired, expiresOn])
+  const model = useMemo(() => (payment ? receiptModel({ customerName: name, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo: receiptNo || '—', days: SUBSCRIPTION_DAYS, expiresOn: expiresOn || undefined, expired }) : null), [payment, name, receiptNo, expiresOn, expired])
   // what the customer reads when it goes out automatically: the approved template with its blanks filled in
-  const templateText = useMemo(() => (payment ? renderTemplate(templateParams({ firstName: customer.firstName, amount: payment.amount, code: payment.code, paidAt: payment.paidAt, receiptNo, expiresOn })) : ''), [payment, customer.firstName, receiptNo, expiresOn])
+  const templateText = useMemo(() => (payment ? renderTemplate(templateParams({ firstName: customer.firstName, amount: payment.amount, code: payment.code, paidAt: payment.paidAt, receiptNo, expiresOn, expired })) : ''), [payment, customer.firstName, receiptNo, expiresOn, expired])
 
   function refreshLog() {
     try { const p = onRefreshMessages && onRefreshMessages(); if (p && typeof p.catch === 'function') p.catch(() => {}) } catch { /* the log refreshes by itself when it changes */ }
@@ -145,7 +147,7 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
     const automatic = sendsAutomatically
     const waiting = automatic ? null : openPendingWindow()      // opened now, inside the click, or the browser would block it
     try {
-      const out = await issueReceipt({ client, customer, payment, receiptNo, expiresOn, file: plan })
+      const out = await issueReceipt({ client, customer, payment, receiptNo, expiresOn, expired, file: plan })
       const url = whatsappUrl(number, message)
       let made = ''
       try { made = URL.createObjectURL(new Blob([out.pdf], { type: 'application/pdf' })) } catch { made = '' }
@@ -190,6 +192,11 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
   const firstName = String(customer.firstName || '').trim()
   const subject = firstName || 'The customer'              // for the start of a sentence
   const person = firstName || 'this customer'              // in the middle of one
+  // why the "subscription had expired" box starts the way it does (it is only a suggestion; the admin knows better than the receipts do)
+  const expiredWhy = !suggestion ? ''
+    : suggestion.expired ? `Ticked because ${person}'s earlier subscription ended on ${formatDayKey(suggestion.previousKey)}, before this payment. Untick it if they were still connected.`
+      : suggestion.previousKey ? `Not ticked because ${person}'s earlier subscription ran through ${formatDayKey(suggestion.previousKey)}, which is not before this payment. Tick it if they had lost their connection.`
+        : `Not ticked because this system has no earlier receipt for ${person}. Tick it if their subscription had expired.`
   const warnings = []
   if (stage === 'check' && payment) {
     if (!namesAlike(name, payment.payerName)) warnings.push({ key: 'payer', tone: 'warn', text: `The message says this was paid by ${payment.payerName}, who is not named like ${name}. That is fine if someone paid on their behalf. Just make sure this is the right customer.` })
@@ -280,6 +287,14 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
                   {suggestion && expiresOn !== suggestion.key && <button type="button" className="sns-btn-link" onClick={() => { setExpiresOn(suggestion.key); setExpiryError('') }}>Use the suggested date ({formatDayKey(suggestion.key)})</button>}
                 </div>
               </FormField>
+              <div data-receipt-expired-box="true">
+                <label className="flex items-start gap-2" style={{ cursor: 'pointer' }}>
+                  <input id="receipt-expired" type="checkbox" checked={expired} onChange={(e) => setExpired(e.target.checked)} aria-describedby="receipt-expired-hint" data-receipt-expired="true" style={{ marginTop: 3 }} />
+                  <span style={{ fontSize: '0.85rem' }}><strong>The subscription had expired</strong> when {person} paid
+                    <span className="sns-text-soft" style={{ display: 'block', fontSize: '0.78rem' }}>Tick it when {person}'s internet had stopped because the subscription ran out before this payment. The receipt then also says they may need to switch their router off and on to reconnect. Left unticked, that sentence is not on the receipt or in the message.</span></span>
+                </label>
+                <p id="receipt-expired-hint" className="sns-text-soft" data-receipt-expired-why="true" style={{ fontSize: '0.76rem', margin: '0.35rem 0 0 1.55rem' }}>{expiredWhy}</p>
+              </div>
               <FormField label="Invoice number" htmlFor="receipt-invoice-no" error={noError ? <span role="alert">{noError}</span> : ''} hint="Suggested: the next number after the last one used (the last part counts up with every invoice, the middle part is the year). Change it only if you need to.">
                 <input id="receipt-invoice-no" className="sns-input" value={receiptNo} onChange={(e) => { setReceiptNo(e.target.value); if (noError) setNoError('') }} maxLength={30} inputMode="text" autoComplete="off" aria-invalid={noError ? 'true' : undefined} style={{ maxWidth: '12rem' }} />
               </FormField>
@@ -317,7 +332,10 @@ export default function SendReceipt({ customer, receipts, messages = [], whatsap
                   <pre aria-label="WhatsApp message" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere', fontFamily: "'IBM Plex Sans', sans-serif", fontSize: '0.82rem', lineHeight: 1.5, background: 'var(--confirmed-pale)', borderRadius: 10, padding: '0.8rem 0.9rem', margin: 0 }}>{message}</pre>
                 )}
                 <p className="sns-text-faint" style={{ fontSize: '0.74rem', marginTop: '0.5rem' }}>
-                  {sendsAutomatically ? 'It is sent from the business WhatsApp number, with the receipt attached as a PDF.' : 'The receipt is attached as a PDF link in the message.'}
+                  {sendsAutomatically ? `It is sent from the company's official WhatsApp number, ${OFFICIAL_WHATSAPP.local}, with the receipt attached as a PDF.` : `The receipt is attached as a PDF link in the message. Send it from the company's official WhatsApp number, ${OFFICIAL_WHATSAPP.local}: the WhatsApp that opens should be the one signed in with that number.`}
+                </p>
+                <p className="sns-text-soft" data-receipt-expired-line="true" style={{ fontSize: '0.74rem', marginTop: '0.3rem' }}>
+                  {expired ? 'The subscription had expired, so the receipt and the message tell the customer they may need to switch their router off and on.' : 'The subscription had not expired, so there is no note about the router.'}
                 </p>
                 {apiReady && (
                   <button type="button" className="sns-btn-link" style={{ marginTop: '0.4rem' }} onClick={() => setByHand((v) => !v)}>

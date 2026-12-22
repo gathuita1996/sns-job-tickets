@@ -9,11 +9,13 @@ import { SUBSCRIPTION_DAYS } from './subscription.js'
 import { formatDayKey, formatEatDate, formatEatTime } from './eat.js'
 import { RECONNECT_NOTE, formatReceiptMoney, receiptFileName } from './receiptText.js'
 
-// What goes into the last blank (Update 56): the expiry date, then the sentence about reconnecting the router. The template's own full stop
-// ends it, so the sentence has none of its own. It rides inside the blank, so the template Meta already approved does not change.
-export function expiryBlank(expiresOn) {
+// What goes into the last blank: the expiry date and, when the admin said the customer's subscription had expired (Update 57), the sentence about
+// reconnecting the router after it. The template's own full stop ends it, so the sentence has none of its own. It rides inside the blank, so the
+// template Meta already approved does not change.
+export function expiryBlank(expiresOn, expired = false) {
   const date = formatDayKey(expiresOn)
-  return date ? `${date}. ${RECONNECT_NOTE.replace(/\.$/, '')}` : ''
+  if (!date) return ''
+  return expired === true ? `${date}. ${RECONNECT_NOTE.replace(/\.$/, '')}` : date
 }
 
 export const RECEIPT_TEMPLATE = {
@@ -30,9 +32,9 @@ export const RECEIPT_TEMPLATE = {
   ].join('\n'),
   footer: 'Swahili Net Solution',
   // what the blanks look like, for the approval form (Meta asks for an example of each)
-  samples: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', expiryBlank('2026-12-21')],
+  samples: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', expiryBlank('2026-12-21', true)],
   // what each blank is, in order
-  fields: ['the customer\'s first name', 'the amount paid', 'the M-Pesa code', 'the date and time of the payment', 'the invoice number', 'the date the subscription expires, then the sentence about reconnecting the router'],
+  fields: ['the customer\'s first name', 'the amount paid', 'the M-Pesa code', 'the date and time of the payment', 'the invoice number', 'the date the subscription expires (and, when the customer\'s subscription had expired, the sentence about reconnecting the router)'],
   sampleDocument: 'Receipt-SNS-26-1008.pdf',
 }
 
@@ -42,15 +44,15 @@ export function cleanParam(value, { fallback = '-', max = 120 } = {}) {
   return (text.length > max ? text.slice(0, max).trim() : text) || fallback
 }
 
-// The values for the six blanks of the receipt template, in order. The last one is the expiry date followed by the reconnect sentence.
-export function templateParams({ firstName, amount, code, paidAt, receiptNo, expiresOn }) {
+// The values for the six blanks of the receipt template, in order. The last one is the expiry date, followed by the reconnect sentence when `expired`.
+export function templateParams({ firstName, amount, code, paidAt, receiptNo, expiresOn, expired = false }) {
   return [
     cleanParam(firstName, { fallback: 'there', max: 60 }),
     formatReceiptMoney(amount),
     cleanParam(code, { max: 30 }),
     `${formatEatDate(paidAt)} at ${formatEatTime(paidAt)}`,
     cleanParam(receiptNo, { max: 40 }),
-    cleanParam(expiryBlank(expiresOn), { max: 200 }),
+    cleanParam(expiryBlank(expiresOn, expired), { max: 200 }),
   ]
 }
 

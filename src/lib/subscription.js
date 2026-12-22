@@ -38,6 +38,8 @@ export function paymentExpiryKey(paidAt, days = SUBSCRIPTION_DAYS) {
 //   previousKey : the day the earlier subscription was due to run through (null if there is none)
 //   leftDays    : the days that were left on the payment day (0 when nothing carries over)
 //   paymentKey  : the date without any carry-over (payment date + days)
+//   expired     : true when the customer's earlier subscription had already run out before the payment day (Update 57). It is only the suggestion for the
+//                 "subscription had expired" box on the receipt: the system knows just the receipts sent through it, so the admin ticks or unticks it.
 // Only receipts for payments made BEFORE this one count, so a payment entered late is judged as it was on the day.
 export function suggestExpiry({ paidAt, days = SUBSCRIPTION_DAYS, receipts = [] }) {
   const paidDay = eatDayNumber(paidAt)
@@ -54,6 +56,7 @@ export function suggestExpiry({ paidAt, days = SUBSCRIPTION_DAYS, receipts = [] 
     previousKey: previous == null ? null : dayKeyOf(previous),
     leftDays: carried ? previous - paidDay : 0,
     paymentKey: dayKeyOf(paidDay + days),
+    expired: previous != null && previous < paidDay,
   }
 }
 

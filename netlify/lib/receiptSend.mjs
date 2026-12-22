@@ -8,7 +8,7 @@
 import { SUBSCRIPTION_DAYS } from '../../src/lib/subscription.js'
 import { RECEIPT_TEMPLATE, templateParams } from '../../src/lib/whatsappTemplate.js'
 import { explainWhatsappError } from '../../src/lib/whatsappErrors.js'
-import { whatsappNumber } from '../../src/lib/phone.js'
+import { OFFICIAL_WHATSAPP, isOfficialWhatsapp, whatsappNumber } from '../../src/lib/phone.js'
 import { receiptFileName } from '../../src/lib/receiptText.js'
 import { readConfig } from './config.mjs'
 import { supabaseApi } from './supabaseRest.mjs'
@@ -81,7 +81,10 @@ export async function handleSend(request, deps) {
   if (asked && !validNumber(asked)) return reply(400, fail('no_number', 'That does not look like a WhatsApp number.'))
 
   // the receipt: read as the signed-in admin, so the database's rules decide whether it may be seen at all
-  const found = await db.userGet(jwt, `customer_receipts?id=eq.${receiptId}&select=id,customer_id,customer_name,customer_contact,receipt_no,mpesa_code,amount,paid_at,expires_on,days_covered`)
+  const RECEIPT_COLUMNS = 'id,customer_id,customer_name,customer_contact,receipt_no,mpesa_code,amount,paid_at,expires_on,days_covered'
+  let found = await db.userGet(jwt, `customer_receipts?id=eq.${receiptId}&select=${RECEIPT_COLUMNS},account_expired`)
+  // before update 57 has been run there is no account_expired column: the receipt is then read without it (it is a receipt that carries no note about the router)
+  if (!found.ok && !found.unreachable && found.status === 400 && /account_expired/i.test(JSON.stringify(found.data || ''))) found = await db.userGet(jwt, `customer_receipts?id=eq.${receiptId}&select=${RECEIPT_COLUMNS}`)
   if (found.unreachable || !found.ok || !Array.isArray(found.data)) return reply(503, fail('server_error', 'The receipt could not be read. Please try again.'))
   const receipt = found.data[0]
   if (!receipt) return reply(404, fail('receipt_not_found', 'That receipt was not found.'))
@@ -131,7 +134,7 @@ export async function handleSend(request, deps) {
     const why = whatsappFailure(up)
     return stop(502, 'whatsapp_failed', why.text, why.code, { code: why.code, kind: why.kind, retry: why.retry })
   }
-  const params = templateParams({ firstName, amount: receipt.amount, code: receipt.mpesa_code, paidAt: receipt.paid_at, receiptNo: receipt.receipt_no, expiresOn: receipt.expires_on })
+  const params = templateParams({ firstName, amount: receipt.amount, code: receipt.mpesa_code, paidAt: receipt.paid_at, receiptNo: receipt.receipt_no, expiresOn: receipt.expires_on, expired: receipt.account_expired === true })
   const sent = await sendReceiptTemplate(graph, { phoneNumberId: cfg.phoneNumberId, token: cfg.token, to, mediaId: up.id, receiptNo: receipt.receipt_no, params, name: cfg.templateName, language: cfg.templateLanguage, timeoutMs: Math.min(8000, left() - 300) })
   if (!sent.ok) {
     log('whatsapp-send: send failed', sent.status, sent.code, sent.message)
@@ -163,8 +166,14 @@ export async function runSetupCheck(cfg, db, deps) {
 
   if (cfg.token && cfg.phoneNumberId) {
     const r = await graphRequest(graph, { path: cfg.phoneNumberId, query: { fields: 'display_phone_number,verified_name,quality_rating' }, token: cfg.token, timeoutMs: 6000 })
-    if (r.ok) add('number', 'WhatsApp number', 'ok', [r.data.display_phone_number, r.data.verified_name, r.data.quality_rating ? `quality ${String(r.data.quality_rating).toLowerCase()}` : ''].filter(Boolean).join(' · ') || 'The number was found.')
-    else add('number', 'WhatsApp number', 'bad', whatsappFailure(r).text)
+    if (r.ok) {
+      const shown = [r.data.display_phone_number, r.data.verified_name, r.data.quality_rating ? `quality ${String(r.data.quality_rating).toLowerCase()}` : ''].filter(Boolean).join(' · ') || 'The number was found.'
+      // Update 57: the company's official WhatsApp number is 0119 995 491. Receipts go out from the number registered with Meta, so another number is worth a look (not a failure: they still go out).
+      const registered = r.data.display_phone_number
+      if (registered && !isOfficialWhatsapp(registered)) {
+        add('number', 'WhatsApp number', 'warn', `${shown}. Receipts will be sent from ${registered}, which is not the company's official WhatsApp number (${OFFICIAL_WHATSAPP.local}). If that is not intended, register ${OFFICIAL_WHATSAPP.local} in Meta (Step 1 of the guide) and use its Phone number ID.`)
+      } else add('number', 'WhatsApp number', 'ok', registered ? `${shown} (the official number)` : shown)
+    } else add('number', 'WhatsApp number', 'bad', whatsappFailure(r).text)
   } else add('number', 'WhatsApp number', 'skip', 'Needs WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID.')
 
   if (cfg.token && cfg.wabaId) {

@@ -9,6 +9,7 @@
 //   * a member's standing: green, 1st / 2nd warning (yellow), 3rd warning (red, dismissal);
 //   * the words of the letter, put together from the form (composeLetter). The drawing of the page is in letterLayout.js.
 import { DAY_MS, dayKeyOf, dayNumberOfKey } from './eat.js'
+import { JOB_TITLE_OTHER as OTHER_TITLE, STANDARD_JOB_TITLES } from './jobTitles.js'
 
 export const TEMPLATE_VERSION = '2026-12-21'
 export const REF_PREFIX = 'SNS/HR/WL'
@@ -48,8 +49,10 @@ export const DEPARTMENT_NAME = { sales: 'Sales & Marketing', technical: 'Technic
 
 // The job titles the Director picks from on a letter (Update 56). "Other" opens a box to type a title that is not on the list, so any title can
 // still be written. The letter keeps the title as plain words (the same 60 letters at most), so the database does not need to know about the list.
-export const JOB_TITLES = ['ICT Support & Network Officer', 'Office Administrator / Secretary', 'Fiber Technician', 'Sales & Marketing Representative']
-export const JOB_TITLE_OTHER = 'Other'
+// Since Update 57 the list the form shows is the company's shared list of job titles (src/lib/jobTitles.js: the four below, and any title somebody added with
+// "Other" when signing up); this constant is the four the company started with, and what the form offers when the shared list cannot be read.
+export const JOB_TITLES = [...STANDARD_JOB_TITLES]
+export const JOB_TITLE_OTHER = OTHER_TITLE
 
 // ---- the limits ------------------------------------------------------------------------------------------------------------------
 // The most letters each line of words may have. They were chosen so that a letter fits one page; since Update 56 a letter may run over several pages
@@ -130,9 +133,10 @@ export const departmentName = (department) => DEPARTMENT_NAME[department] || ''
 export const tidy = (s) => String(s == null ? '' : s).replace(/[ \t\r\n]+/g, ' ').replace(/^ | $/g, '')
 export const isTidyLine = (s) => /^[^ \t\r\n]+( [^ \t\r\n]+)*$/.test(s)
 // which entry of the list a title is (capitals and extra spaces do not matter): the title as it is listed, or '' for anything else
-export const listedJobTitle = (title) => { const t = tidy(title).toLowerCase(); return JOB_TITLES.find((j) => j.toLowerCase() === t) || '' }
+// (`list` is the shared list of job titles the form shows; the four standard ones when it is not given)
+export const listedJobTitle = (title, list = JOB_TITLES) => { const t = tidy(title).toLowerCase(); return list.find((j) => j.toLowerCase() === t) || '' }
 // what the dropdown shows for a title: the listed title, "Other" for any other words, and nothing when it is empty
-export const jobTitleChoice = (title) => listedJobTitle(title) || (tidy(title) ? JOB_TITLE_OTHER : '')
+export const jobTitleChoice = (title, list = JOB_TITLES) => listedJobTitle(title, list) || (tidy(title) ? JOB_TITLE_OTHER : '')
 // letters as the database counts them (a picture or emoji is one, not two)
 export const lettersIn = (s) => Array.from(String(s == null ? '' : s)).length
 // a person's name and number as the letter shows them: tidy, only characters the letter can print, and no longer than the database keeps
@@ -268,13 +272,13 @@ export const unopenedLetters = (letters, memberId) => lettersOf(letters, memberI
 
 // ---- the form's starting point ----------------------------------------------------------------------------------------------------
 // member: { id, fullName, title, department, employeeNumber }; letters: every letter; today: "YYYY-MM-DD"
-export function startingDraft({ member, letters = [], today, level }) {
+export function startingDraft({ member, letters = [], today, level, titles = JOB_TITLES }) {
   const lvl = level || nextLevel(letters, member.id, today) || 3
   const mine = lettersOf(letters, member.id).filter((l) => !l.withdrawnAt).sort((a, b) => a.letterDate.localeCompare(b.letterDate))
   const dates = mine.map((l) => longDate(l.letterDate))
   const firstWarning = mine.filter((l) => l.level === 1).pop()                    // the most recent first warning
   const content = {
-    delivery: 'email', job_title: listedJobTitle(member.title) || member.title || '', first_name: firstNameOf(member.fullName), issue: '',
+    delivery: 'email', job_title: listedJobTitle(member.title, titles) || member.title || '', first_name: firstNameOf(member.fullName), issue: '',
     d_dates: '', d_place: '', d_witnesses: '', d_raised: '', d_explanation: '', d_previous: dates.length ? joinWith(dates) : 'None',
     r_date: '', r_where: '', r_finding: 'inadequate', r_days: DAYS_RANGE.standard, e1: '', e2: '', e3: '', review_date: addDays(today, 30) || '', review_by: '', support: [],
     sign_name: SIGNATORY.name, sign_title: SIGNATORY.title,

@@ -6,6 +6,7 @@
 // each page. The type is as large as it can be, never above 12 points; it is made smaller (never below 10 points) only when that saves a page, so a
 // letter that is a few lines too long for one page is set a little smaller instead of leaving three lines on a second page. A paper that would still
 // need more than MAX_PAGES pages at 10 points is refused by the form (the screen says so).
+// Update 57: a warning letter has its own, smaller limit, WARNING_LETTER_MAX_PAGES (two pages); every other paper keeps MAX_PAGES.
 //
 // The page breaks follow the usual rules of a good letter: a heading is never left alone at the bottom of a page, a paragraph is never split to leave
 // one line on either page, a table is broken between its rows and begins again with its heading row on the next page, and the signature never stands
@@ -20,7 +21,8 @@ export { PAGE, MARGIN, width, wrapRuns }
 export const TEXT_WIDTH = CONTENT_W
 export const BIGGEST = 12                                        // the largest text, in points
 export const SMALLEST = 10                                       // the smallest: a paper that would need smaller type to fit MAX_PAGES is refused
-export const MAX_PAGES = 6                                       // a sanity limit, far more than any letter the form accepts needs
+export const MAX_PAGES = 6                                       // the most pages any other paper (Communications) may take: a sanity limit, far more than the boxes allow
+export const WARNING_LETTER_MAX_PAGES = 2                        // Update 57: a warning letter takes two pages at the most
 
 const INK = COLORS.ink
 const BLUE = COLORS.blue
@@ -241,8 +243,8 @@ function paginate(atoms) {
 
 // ---- the result --------------------------------------------------------------------------------------------------------------------------
 // The paper laid out with the text `size` points high:
-//   { pages: [{ number, items }], pageCount, size, fits }       fits: false when it needs more than MAX_PAGES pages
-export function layoutDocument(model, size) {
+//   { pages: [{ number, items }], pageCount, size, fits }       fits: false when it needs more than maxPages pages (MAX_PAGES unless another limit is given)
+export function layoutDocument(model, size, maxPages = MAX_PAGES) {
   const pages = paginate(buildAtoms(model, size))
   const count = pages.length
   return {
@@ -253,7 +255,7 @@ export function layoutDocument(model, size) {
     }),
     pageCount: count,
     size,
-    fits: count <= MAX_PAGES,
+    fits: count <= maxPages,
   }
 }
 
@@ -265,9 +267,9 @@ export function fitDocument(model, { max = BIGGEST, min = SMALLEST, step = 0.25,
   const fewest = smallest.pageCount
   for (let s = max; s > min + 1e-9; s -= step) {
     const lay = layoutDocument(model, +s.toFixed(2))
-    if (lay.pageCount <= fewest) return { ...lay, fits: fewest <= maxPages, fewest, shrunk: lay.size < max }
+    if (lay.pageCount <= fewest) return { ...lay, fits: fewest <= maxPages, fewest, shrunk: lay.size < max, maxPages }
   }
-  return { ...smallest, fits: fewest <= maxPages, fewest, shrunk: min < max }
+  return { ...smallest, fits: fewest <= maxPages, fewest, shrunk: min < max, maxPages }
 }
 
 // the words under the preview and on the form: "2 pages, text 11.5 pt"

@@ -74,15 +74,16 @@ export function checkExpiry(paidAt, input) {
 // ---- the receipt and the message -----------------------------------------------------------------------------------
 // What the layout needs, from a stored receipt or from a payment not yet saved. `expiresOn` is the Kenya date the
 // subscription runs through ("2026-12-21"); without one it is the payment date plus the days.
-export function receiptModel({ customerName, paidAt, amount, code, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn }) {
-  return { customerName, paidAt: new Date(paidAt), amount: Number(amount), code, receiptNo, days, expiresOn: expiresOn || paymentExpiryKey(paidAt, days) }
+// `expired` (Update 57): the customer's subscription had expired when they paid, so the receipt tells them they may need to restart their router.
+export function receiptModel({ customerName, paidAt, amount, code, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn, expired = false }) {
+  return { customerName, paidAt: new Date(paidAt), amount: Number(amount), code, receiptNo, days, expiresOn: expiresOn || paymentExpiryKey(paidAt, days), expired: expired === true }
 }
 export function modelFromReceipt(r) {
-  return receiptModel({ customerName: r.customerName, paidAt: r.paidAt, amount: r.amount, code: r.mpesaCode, receiptNo: r.receiptNo, days: r.daysCovered, expiresOn: r.expiresOn })
+  return receiptModel({ customerName: r.customerName, paidAt: r.paidAt, amount: r.amount, code: r.mpesaCode, receiptNo: r.receiptNo, days: r.daysCovered, expiresOn: r.expiresOn, expired: r.accountExpired === true })
 }
 
 // The WhatsApp message that goes with the receipt: the facts in words, and the link to the PDF.
-export function buildWhatsAppMessage({ firstName, amount, code, paidAt, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn, link }) {
+export function buildWhatsAppMessage({ firstName, amount, code, paidAt, receiptNo, days = SUBSCRIPTION_DAYS, expiresOn, link, expired = false }) {
   return [
     `Hello ${String(firstName || '').trim() || 'there'},`,
     '',
@@ -92,7 +93,7 @@ export function buildWhatsAppMessage({ firstName, amount, code, paidAt, receiptN
     link,
     '',
     subscriptionSentence(days, expiresOn || paymentExpiryKey(paidAt, days)),
-    RECONNECT_NOTE,
+    ...(expired === true ? [RECONNECT_NOTE] : []),
     '',
     'Swahili Net Solution',
     'Fast. Reliable. Always Connected.',
@@ -146,6 +147,7 @@ function explainSaveError(error) {
   if (/future/i.test(text)) return new ReceiptError('future', 'The payment time is in the future. Please check the message.')
   if (/expiry date is too far|customer_receipts_expiry_not_far/i.test(text)) return new ReceiptError('bad_expiry', 'The expiry date is too far away. Please check it.')
   if (/expiry date must be after|customer_receipts_expiry_after_payment/i.test(text)) return new ReceiptError('bad_expiry', 'The expiry date must be after the payment date. Please check it.')
+  if (/account_expired/i.test(text)) return new ReceiptError('needs_update', 'The tick "The subscription had expired" needs update 57 in the database: run supabase/update-57-migration.sql first. Until then, send the receipt without the tick.')
   return new ReceiptError('save_failed', 'The receipt could not be saved, so it was not sent. Please try again.')
 }
 
@@ -154,15 +156,16 @@ function explainSaveError(error) {
 //   customer : the customer (as the app holds them)
 //   payment  : the result of parseMpesaMessage (code, amount, paidAt, payerName, account, message)
 //   expiresOn: the date the subscription runs through, "2026-12-21" (the payment date + days when not given)
+//   expired  : true when the customer's subscription had expired when they paid (Update 57): the receipt then tells them to restart the router
 //   file     : { path, link } from planReceiptFile (made here when not given)
 // Returns { receipt (as the app holds it), link, pdf }.
-export async function issueReceipt({ client, customer, payment, receiptNo, expiresOn, file, now = new Date(), days = SUBSCRIPTION_DAYS }) {
+export async function issueReceipt({ client, customer, payment, receiptNo, expiresOn, expired = false, file, now = new Date(), days = SUBSCRIPTION_DAYS }) {
   const customerName = customerDisplayName(customer)
   const expires = expiresOn || paymentExpiryKey(payment.paidAt, days)
   const checked = checkExpiry(payment.paidAt, expires)
   if (!checked.ok) throw new ReceiptError('bad_expiry', checked.error)
   const { path, link } = file || planReceiptFile(client, receiptNo)
-  const model = receiptModel({ customerName, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo, days, expiresOn: expires })
+  const model = receiptModel({ customerName, paidAt: payment.paidAt, amount: payment.amount, code: payment.code, receiptNo, days, expiresOn: expires, expired })
   const pdf = await makeReceiptPdf(model, { createdAt: now, subject: `Payment ${payment.code}` })
   await uploadReceiptPdf(client, pdf, path)
 
@@ -176,6 +179,8 @@ export async function issueReceipt({ client, customer, payment, receiptNo, expir
     paid_at: new Date(payment.paidAt).toISOString(),
     days_covered: days,
     expires_on: expires,
+    // (sent only when ticked: a receipt without the tick is saved exactly as it always was, so sending receipts keeps working before update 57 has been run in the database)
+    ...(expired === true ? { account_expired: true } : {}),
     payer_name: payment.payerName || null,
     account_ref: payment.account || null,
     mpesa_message: payment.message || null,
@@ -208,7 +213,7 @@ export async function linkForReceipt(client, receipt) {
 
 // The message to send again for an earlier receipt.
 export function messageForReceipt(customer, receipt, link) {
-  return buildWhatsAppMessage({ firstName: customer && customer.firstName, amount: receipt.amount, code: receipt.mpesaCode, paidAt: receipt.paidAt, receiptNo: receipt.receiptNo, days: receipt.daysCovered, expiresOn: receipt.expiresOn, link })
+  return buildWhatsAppMessage({ firstName: customer && customer.firstName, amount: receipt.amount, code: receipt.mpesaCode, paidAt: receipt.paidAt, receiptNo: receipt.receiptNo, days: receipt.daysCovered, expiresOn: receipt.expiresOn, link, expired: receipt.accountExpired === true })
 }
 
 // Deletes a receipt, which switches that subscription off again unless another receipt still covers the customer. The

@@ -2,12 +2,13 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, FileWarning, X } from 'lucide-react'
 import LetterPreview from './LetterPreview'
 import { prepareLetter } from '../lib/letterFile'
-import { MAX_PAGES, SMALLEST, describeLayout } from '../lib/letterLayout'
+import { SMALLEST, WARNING_LETTER_MAX_PAGES, describeLayout } from '../lib/letterLayout'
 import {
-  ATT_NOT, DAYS_RANGE, DELIVERY, JOB_TITLES, JOB_TITLE_OTHER, LEVEL_NAME, LIMITS, MONTHS_CHOICES, NATURES, NATURE_ISSUE, NATURE_LABEL, OPTION_LETTER, SUPPORT,
+  ATT_NOT, DAYS_RANGE, DELIVERY, JOB_TITLE_OTHER, LEVEL_NAME, LIMITS, MONTHS_CHOICES, NATURES, NATURE_ISSUE, NATURE_LABEL, OPTION_LETTER, SUPPORT,
   addMonthsClamped, jobTitleChoice, lettersIn, normalizeContent, requiredFields, startingDraft, tidy, validateLetter, warningLevel,
 } from '../lib/warningLetter'
 import { useModal } from '../lib/useModal'
+import { useJobTitles } from './JobTitleField'
 
 // The Director's form for a warning letter (Update 55). The Director picks the option (A, B or C: first, second or final warning), then the nature
 // of the concern, then fills in every blank of the template (the parts that were in {curly braces}). The letter is drawn beside the form as it
@@ -80,15 +81,18 @@ function Step({ n, title, hint, children }) {
 }
 
 export default function WarningLetterForm({ member, letters, today, onSubmit, onClose }) {
-  const initial = useMemo(() => startingDraft({ member, letters, today }), [member, letters, today])
+  // Update 57: the job titles offered are the company's shared list (the four it started with and any added with "Other" at sign-up); "Other" here is for a
+  // title the letter needs once: it goes on the letter and is not added to the list.
+  const { titles } = useJobTitles()
+  const initial = useMemo(() => startingDraft({ member, letters, today, titles }), [member, letters, today])    // eslint-disable-line react-hooks/exhaustive-deps
   const standing = warningLevel(letters, member.id, today)
   const [level, setLevel] = useState(initial.level)
   const [nature, setNature] = useState('')
   const [months, setMonths] = useState(initial.months)
   const [monthsPicked, setMonthsPicked] = useState(false)
   const [content, setContent] = useState(initial.content)
-  const [titleChoice, setTitleChoice] = useState(() => jobTitleChoice(initial.content.job_title))     // what the job title dropdown shows: a listed title, Other, or nothing yet
-  const otherTitle = useRef(JOB_TITLES.includes(initial.content.job_title) ? '' : initial.content.job_title || '')   // the words typed for Other, kept if the Director looks at the list and comes back
+  const [titleChoice, setTitleChoice] = useState(() => jobTitleChoice(initial.content.job_title, titles))     // what the job title dropdown shows: a listed title, Other, or nothing yet
+  const otherTitle = useRef(titles.includes(initial.content.job_title) ? '' : initial.content.job_title || '')   // the words typed for Other, kept if the Director looks at the list and comes back
   const [touched, setTouched] = useState({})
   const [attempted, setAttempted] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -185,7 +189,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
           <select id="wl-job_title_choice" className="sns-input" value={titleChoice} onChange={(e) => pickTitle(e.target.value)} onBlur={() => touch(key)}
             aria-invalid={error && !other ? 'true' : undefined} data-wl-job-title="true">
             <option value="">Select the job title…</option>
-            {JOB_TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
+            {titles.map((t) => <option key={t} value={t}>{t}</option>)}
             <option value={JOB_TITLE_OTHER}>Other (type the job title)</option>
           </select>
           {other && (
@@ -267,7 +271,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
       }, 0)
       return
     }
-    if (!fits) { setProblem(`This letter is too long: even set at ${SMALLEST} pt it would need ${pageCount} pages, and the most is ${MAX_PAGES}. Shorten the longest entries.`); return }
+    if (!fits) { setProblem(`This letter is too long: even set at ${SMALLEST} pt it would need ${pageCount} pages, and the most is ${WARNING_LETTER_MAX_PAGES}. Shorten the longest entries.`); return }
     setConfirming(true)
   }
   async function issue() {
@@ -391,7 +395,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
               <p className={`sns-letter-meter ${fits ? 'ok' : 'long'}`} data-wl-fit={fits ? 'ok' : 'long'} data-wl-size={size} data-wl-pages={pageCount} role="status">
                 {fits
                   ? <><Check size={14} aria-hidden="true" /> {describeLayout(prepared.layout)}{prepared.layout.shrunk ? ` (set smaller to save a page; it is never set below ${SMALLEST} pt)` : ''}.</>
-                  : <><AlertCircle size={14} aria-hidden="true" /> Too long: even at the smallest text ({SMALLEST} pt) it would need {pageCount} pages, and the most is {MAX_PAGES}. Shorten the longest entries.</>}
+                  : <><AlertCircle size={14} aria-hidden="true" /> Too long: even at the smallest text ({SMALLEST} pt) it would need {pageCount} pages, and the most is {WARNING_LETTER_MAX_PAGES}. Shorten the longest entries.</>}
               </p>
               {problem && <p role="alert" className="sns-wl-error" data-wl-problem="true">{problem}</p>}
               {leaving ? (

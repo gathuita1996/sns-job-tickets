@@ -2,8 +2,8 @@
 // admin's Staff list shows who has not finished.
 // Plain logic only (no browser, no database): the ONE list of what "complete" means (src/lib/profileComplete.js) -- who is held to
 // it, what counts as empty, what the banner and the profile form say -- and the SQL file that carries the same rule to the real
-// database (supabase/update-51-migration.sql, which replaced the one in update 50), checked against that list so the two can never
-// drift apart, and the way the screens use it. (The same rule is also run against a real PostgreSQL by the maintainer's database tests; those are not part of the
+// database (supabase/update-57-migration.sql, which replaced the one in update 51, which replaced the one in update 50), checked against that list so the two
+// can never drift apart, and the way the screens use it. (The same rule is also run against a real PostgreSQL by the maintainer's database tests; those are not part of the
 // shipped app.)
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -13,17 +13,18 @@ import {
   incompleteProfiles, jobFilingGate, missingInForm, missingProfileFields, profileApplies,
 } from '../src/lib/profileComplete.js'
 import { mapBank, mapProfile } from '../src/lib/mappers.js'
+import { JOB_TITLE_BLANK } from '../src/lib/jobTitles.js'
 
 let n = 0
 const ok = async (name, fn) => { try { await fn(); n++ } catch (e) { console.error('FAIL', name, '\n', e && e.stack ? e.stack : e); process.exitCode = 1 } }
 const read = (p) => readFileSync(fileURLToPath(new URL('../' + p, import.meta.url)), 'utf8')
 const section = (text, from, to) => { const a = text.indexOf(from); assert.ok(a >= 0, `missing: ${from}`); const b = to ? text.indexOf(to, a + from.length) : text.length; return text.slice(a, b < 0 ? text.length : b) }
 
-// the twelve, in the order the database reports them (the SHA number is not one of them)
-const KEYS = ['full_name', 'username', 'contact', 'gender', 'date_of_birth', 'id_number', 'kra_pin', 'avatar', 'bank_name', 'account_number', 'account_name', 'branch']
+// the thirteen, in the order the database reports them (the SHA number is not one of them; the job title joined them in Update 57)
+const KEYS = ['full_name', 'username', 'contact', 'title', 'gender', 'date_of_birth', 'id_number', 'kra_pin', 'avatar', 'bank_name', 'account_number', 'account_name', 'branch']
 const AVATAR = 'https://proj.supabase.co/storage/v1/object/public/avatars/u1/avatar-1.jpg'
 const completeProfile = (o = {}) => ({
-  id: 'u1', role: 'member', department: 'technical', fullName: 'Amina Hassan', username: 'amina', contact: '0712345678', title: '', employeeNumber: '',
+  id: 'u1', role: 'member', department: 'technical', fullName: 'Amina Hassan', username: 'amina', contact: '0712345678', title: 'Fiber Technician', employeeNumber: '',
   gender: 'Female', dateOfBirth: '1996-03-04', idNumber: '12345678', kraPin: 'A012345678Z', shaNumber: 'SHA-1', avatarUrl: AVATAR, ...o,
 })
 const completeBank = (o = {}) => ({ bankName: 'Equity Bank', accountNumber: '0123456789', accountName: 'Amina Hassan', branch: 'Ukunda', ...o })
@@ -33,15 +34,16 @@ const byKey = (key) => REQUIRED_PROFILE_FIELDS.find((f) => f.key === key)
 // ======================================================================================================================
 // 1. What "complete" means
 // ======================================================================================================================
-await ok('the list is the twelve fields, in one fixed order, and Title, the SHA number and the employee number are not on it', () => {
+await ok('the list is the thirteen fields, in one fixed order, and the SHA number and the employee number are not on it', () => {
   assert.deepEqual(REQUIRED_PROFILE_FIELDS.map((f) => f.key), KEYS)
-  assert.equal(new Set(REQUIRED_PROFILE_FIELDS.map((f) => f.label)).size, 12, 'every field has its own words')
-  assert.equal(new Set(REQUIRED_PROFILE_FIELDS.map((f) => f.field)).size, 12)
+  assert.equal(new Set(REQUIRED_PROFILE_FIELDS.map((f) => f.label)).size, 13, 'every field has its own words')
+  assert.equal(new Set(REQUIRED_PROFILE_FIELDS.map((f) => f.field)).size, 13)
   assert.deepEqual(REQUIRED_PROFILE_FIELDS.filter((f) => f.where === 'bank').map((f) => f.key), ['bank_name', 'account_number', 'account_name', 'branch'])
-  assert.equal(REQUIRED_PROFILE_FIELDS.filter((f) => f.where === 'profile').length, 8)
-  for (const left of ['title', 'employee_number', 'employeeNumber', 'email', 'department', 'sha_number', 'shaNumber']) assert.ok(!REQUIRED_PROFILE_FIELDS.some((f) => f.key === left || f.field === left), `${left} is not required`)
+  assert.equal(REQUIRED_PROFILE_FIELDS.filter((f) => f.where === 'profile').length, 9)
+  assert.deepEqual(byKey('title'), { key: 'title', label: 'Job title', where: 'profile', field: 'title' }, 'the job title (Update 57) is read from the profile\'s title, and comes right after the contact number')
+  for (const left of ['employee_number', 'employeeNumber', 'email', 'department', 'sha_number', 'shaNumber']) assert.ok(!REQUIRED_PROFILE_FIELDS.some((f) => f.key === left || f.field === left), `${left} is not required`)
   assert.deepEqual(REQUIRED_PROFILE_FIELDS.map((f) => f.label), [
-    'Full name', 'Username', 'Contact number', 'Gender', 'Date of birth', 'National ID number', 'KRA PIN', 'Profile picture', 'Bank name', 'Account number', 'Account name', 'Branch',
+    'Full name', 'Username', 'Contact number', 'Job title', 'Gender', 'Date of birth', 'National ID number', 'KRA PIN', 'Profile picture', 'Bank name', 'Account number', 'Account name', 'Branch',
   ])
 })
 
@@ -56,7 +58,7 @@ await ok('the names the list reads are really in what the app holds for a profil
   const bank = mapBank({ member_id: 'u1' })
   for (const f of REQUIRED_PROFILE_FIELDS) assert.ok(f.field in (f.where === 'bank' ? bank : profile), `${f.key} reads ${f.field}`)
   // and a row from the database turns into exactly the values the list looks at
-  const row = { id: 'u1', username: 'amina', full_name: 'Amina Hassan', contact: '0712345678', role: 'member', gender: 'Female', date_of_birth: '1996-03-04', id_number: '1', kra_pin: 'A', sha_number: 'S', avatar_url: AVATAR }
+  const row = { id: 'u1', username: 'amina', full_name: 'Amina Hassan', contact: '0712345678', title: 'Fiber Technician', role: 'member', gender: 'Female', date_of_birth: '1996-03-04', id_number: '1', kra_pin: 'A', sha_number: 'S', avatar_url: AVATAR }
   assert.deepEqual(missingProfileFields(mapProfile(row), mapBank({ member_id: 'u1', bank_name: 'B', account_number: '1234', account_name: 'N', branch: 'X' })), [])
   assert.deepEqual(keysOf(missingProfileFields(mapProfile({ ...row, date_of_birth: null, avatar_url: null }), mapBank({ member_id: 'u1', bank_name: 'B', account_number: '1234' }))), ['date_of_birth', 'avatar', 'account_name', 'branch'])
 })
@@ -79,8 +81,8 @@ await ok('each field on its own: leaving only that one empty reports exactly tha
   }
 })
 
-await ok('a brand-new member is missing all twelve, in order; with no bank details at all, the four bank fields are missing', () => {
-  const blank = { id: 'u1', role: 'member', fullName: '', username: '', contact: '', gender: '', dateOfBirth: '', idNumber: '', kraPin: '', shaNumber: '', avatarUrl: '' }
+await ok('a brand-new member is missing all thirteen, in order; with no bank details at all, the four bank fields are missing', () => {
+  const blank = { id: 'u1', role: 'member', fullName: '', username: '', contact: '', title: '', gender: '', dateOfBirth: '', idNumber: '', kraPin: '', shaNumber: '', avatarUrl: '' }
   assert.deepEqual(keysOf(missingProfileFields(blank, undefined)), KEYS)
   assert.deepEqual(keysOf(missingProfileFields(blank, null)), KEYS)
   assert.deepEqual(keysOf(missingProfileFields(blank, {})), KEYS)
@@ -137,8 +139,8 @@ await ok('the short sentence about what is missing', () => {
   assert.equal(describeMissing(names('gender', 'id_number', 'kra_pin')), 'Gender, National ID number and KRA PIN')
   assert.equal(describeMissing(names('gender', 'id_number', 'kra_pin', 'branch')), 'Gender, National ID number, KRA PIN and Branch')
   assert.equal(describeMissing(names('gender', 'id_number', 'kra_pin', 'branch', 'avatar')), 'Gender, National ID number, KRA PIN and 2 more')
-  assert.equal(describeMissing(names(...KEYS)), 'Full name, Username, Contact number and 9 more')
-  assert.equal(describeMissing(names(...KEYS), 6), 'Full name, Username, Contact number, Gender, Date of birth and 7 more')
+  assert.equal(describeMissing(names(...KEYS)), 'Full name, Username, Contact number and 10 more')
+  assert.equal(describeMissing(names(...KEYS), 6), 'Full name, Username, Contact number, Job title, Gender and 8 more')
   assert.equal(describeMissing(names('gender', 'id_number', 'kra_pin', 'branch', 'avatar'), 5), 'Gender, National ID number, KRA PIN, Branch and Profile picture')
 })
 
@@ -146,22 +148,24 @@ await ok('the short sentence about what is missing', () => {
 // 2. The profile form's own check
 // ======================================================================================================================
 const completeForm = (o = {}) => ({
-  fullName: 'Amina Hassan', username: 'amina', contact: '0712345678', title: '', gender: 'Female', dateOfBirth: '1996-03-04', idNumber: '12345678', kraPin: 'A012345678Z', shaNumber: 'SHA-1',
+  fullName: 'Amina Hassan', username: 'amina', contact: '0712345678', title: 'Fiber Technician', gender: 'Female', dateOfBirth: '1996-03-04', idNumber: '12345678', kraPin: 'A012345678Z', shaNumber: 'SHA-1',
   employeeNumber: '', bankName: 'Equity Bank', branch: 'Ukunda', accountNumber: '0123456789', accountName: 'Amina Hassan', ...o,
 })
 
-await ok('the form asks for every field except Title, the SHA number and the employee number, with "Required" under each and a note for the picture', () => {
+await ok('the form asks for every field except the SHA number and the employee number, with "Required" under each, a note for the picture and one for the job title', () => {
   assert.deepEqual(missingInForm(completeForm(), AVATAR), {})
   const empty = { fullName: '', username: '', contact: '', title: '', gender: '', dateOfBirth: '', idNumber: '', kraPin: '', shaNumber: '', employeeNumber: '', bankName: '', branch: '', accountNumber: '', accountName: '' }
   const all = missingInForm(empty, '')
   assert.deepEqual(Object.keys(all), REQUIRED_PROFILE_FIELDS.map((f) => f.field))
-  for (const [field, words] of Object.entries(all)) assert.equal(words, field === 'avatarUrl' ? 'Add a profile picture.' : 'Required', field)
-  assert.ok(!('title' in all) && !('employeeNumber' in all) && !('shaNumber' in all))
-  assert.deepEqual(Object.keys(missingInForm(completeForm({ title: '', employeeNumber: '', shaNumber: '' }), AVATAR)), [], 'Title, the SHA number and the employee number may stay empty')
+  for (const [field, words] of Object.entries(all)) assert.equal(words, field === 'avatarUrl' ? 'Add a profile picture.' : field === 'title' ? JOB_TITLE_BLANK : 'Required', field)
+  assert.ok(!('employeeNumber' in all) && !('shaNumber' in all))
+  assert.deepEqual(Object.keys(missingInForm(completeForm({ employeeNumber: '', shaNumber: '' }), AVATAR)), [], 'the SHA number and the employee number may stay empty')
+  assert.deepEqual(Object.keys(missingInForm(completeForm({ title: '' }), AVATAR)), ['title'], 'but the job title may not (Update 57)')
+  assert.deepEqual(Object.keys(missingInForm(completeForm({ title: '   ' }), AVATAR)), ['title'])
   assert.deepEqual(Object.keys(missingInForm(completeForm(), '')), ['avatarUrl'])
   assert.deepEqual(Object.keys(missingInForm(completeForm(), null)), ['avatarUrl'])
   assert.deepEqual(Object.keys(missingInForm(completeForm({ branch: '', accountName: '' }), AVATAR)), ['accountName', 'branch'].sort((a, b) => REQUIRED_PROFILE_FIELDS.findIndex((f) => f.field === a) - REQUIRED_PROFILE_FIELDS.findIndex((f) => f.field === b)))
-  assert.equal(Object.keys(missingInForm(null, AVATAR)).length, 11, 'no form at all: everything but the picture')
+  assert.equal(Object.keys(missingInForm(null, AVATAR)).length, 12, 'no form at all: everything but the picture')
 })
 
 await ok('the form looks at the trimmed text, because that is what it saves: whatever it lets through is never empty in the database', () => {
@@ -207,13 +211,14 @@ const mig52 = read('supabase/update-52-migration.sql')                       // 
 const mig53 = read('supabase/update-53-migration.sql')                       // the update after that (the same guard in its latest form)
 const mig54 = read('supabase/update-54-migration.sql')                       // the update after that (access point hosts, Code of Conduct, absences without notice)
 const mig55 = read('supabase/update-55-migration.sql')                       // the update after that (Disagree record, transport notice, warning letters)
-const mig56 = read('supabase/update-56-migration.sql')                       // the update after that (Communications); the full script ends with it
+const mig56 = read('supabase/update-56-migration.sql')                       // the update after that (Communications)
+const mig57 = read('supabase/update-57-migration.sql')                       // the update after that (the job title joins the profile rule); the full script ends with it
 const code51 = mig51.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
 const rebuild = read('supabase/job-card-rebuild.sql')
 const schema = read('supabase/schema.sql')
 
-await ok('the database reports the same twelve fields as the screens, in the same order, from the same columns', () => {
-  const body = section(mig51, 'create or replace function public.profile_missing_fields', '$$;')
+await ok('the database reports the same thirteen fields as the screens, in the same order, from the same columns', () => {
+  const body = section(mig57, 'create or replace function public.profile_missing_fields', '$$;')
   const cases = [...body.matchAll(/case when (.+?) then '(\w+)'\s+end/g)].map((m) => ({ condition: m[1].trim(), key: m[2] }))
   assert.deepEqual(cases.map((c) => c.key), REQUIRED_PROFILE_FIELDS.map((f) => f.key))
   for (const { condition, key } of cases) {
@@ -277,11 +282,14 @@ await ok('it is safe to run again and changes nobody\'s profile: only functions,
   assert.match(code51, /create trigger trg_require_complete_profile before insert on public\.jobs/)
 })
 
-await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52, 53, 54, 55 and 56', () => {
+await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52, 53, 54, 55, 56 and 57', () => {
   assert.equal(rebuild, schema)
-  assert.ok(rebuild.endsWith(mig56), 'the full script now ends with update 56, which does not touch this update')
-  assert.ok(!/require_complete_profile|profile_is_complete/.test(mig55) && !/require_complete_profile|profile_is_complete/.test(mig56), 'updates 55 and 56 leave the profile rule alone')
-  assert.equal(rebuild.split(mig56).length - 1, 1, 'it carries update 56 once, last')
+  assert.ok(rebuild.endsWith(mig57), 'the full script now ends with update 57, which adds the job title to the list of fields (and leaves the guard alone)')
+  assert.ok(!/require_complete_profile|profile_is_complete/.test(mig55) && !/require_complete_profile|profile_is_complete/.test(mig56) && !/require_complete_profile|profile_is_complete/.test(mig57), 'updates 55, 56 and 57 leave the guard alone')
+  assert.ok(!/profile_missing_fields/.test(mig55) && !/profile_missing_fields/.test(mig56), 'and updates 55 and 56 leave the list of fields alone; update 57 is its last word')
+  assert.equal(rebuild.split(mig57).length - 1, 1, 'it carries update 57 once, last')
+  assert.equal(rebuild.split(mig56).length - 1, 1, 'it carries update 56 once, just before update 57')
+  assert.ok(rebuild.indexOf(mig56) < rebuild.indexOf(mig57), 'and update 57 comes after update 56')
   assert.equal(rebuild.split(mig55).length - 1, 1, 'it carries update 55 once, just before update 56')
   assert.ok(rebuild.indexOf(mig55) < rebuild.indexOf(mig56), 'and update 56 comes after update 55')
   assert.equal(rebuild.split(mig54).length - 1, 1, 'it carries update 54 once, just before update 55')
@@ -413,7 +421,7 @@ await ok('the SHA number is optional: an empty one never holds a member back, on
   assert.ok(!/sha_number/.test(section(rebuild, 'UPDATE 51 --')), 'nor in the full script\'s last word on the rule')
   const pf = read('src/components/ProfileForm.jsx')
   assert.match(pf, /label=\{requireAll \? 'SHA number \(optional\)' : 'SHA number'\}/)
-  assert.match(pf, /All fields are required, except Title and SHA number\. Your employee number is given to you by the admin\./)
+  assert.match(pf, /All fields are required, except SHA number\. Your employee number is given to you by the admin\./)
   assert.match(pf, /sha_number: form\.shaNumber\.trim\(\) \|\| null/, 'what is typed in it is still saved, and blank is saved as nothing')
 })
 

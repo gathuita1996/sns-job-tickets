@@ -451,6 +451,15 @@ textarea.sns-coc-input { resize: vertical; min-height: 4.2rem; line-height: 1.4;
 .sns-letter-meter.ok { color: var(--standing-green-fg); }
 .sns-letter-meter.long { color: var(--danger); }
 .sns-letter-confirm { display: flex; flex-direction: column; gap: 0.6rem; background: var(--stamp-pale); border: 1px solid var(--stamp); border-radius: 10px; padding: 0.75rem 0.9rem; }
+/* Update 57: the photo step of the news form, and the screen that shows the post as people will see it before it is posted */
+.sns-cm-photo { display: flex; flex-direction: column; gap: 0.6rem; }
+.sns-cm-photo-thumb { margin: 0; }
+.sns-cm-photo-thumb img { display: block; max-width: 100%; max-height: 14rem; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); }
+.sns-cm-previewscreen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sns-cm-previewscroll { flex: 1; min-height: 0; overflow-y: auto; padding: 1.1rem 1.3rem 1.5rem; width: 100%; max-width: 46rem; margin: 0 auto; display: flex; flex-direction: column; gap: 0.9rem; }
+.sns-cm-previewintro { font-size: 0.86rem; color: var(--ink-soft); }
+.sns-cm-previewintro:focus { outline: none; }
+.sns-cm-previewaudience { font-size: 0.82rem; color: var(--ink-soft); }
 .sns-letter-confirm:focus { outline: none; }   /* the cursor is placed on the question when it appears, so a screen reader reads it; the buttons below carry the visible focus */
 @media (max-width: 1000px) {
   .sns-letter-modal { height: 96vh; }
@@ -499,6 +508,10 @@ textarea.sns-coc-input { resize: vertical; min-height: 4.2rem; line-height: 1.4;
 .sns-news-card p + p, .sns-news-card p + ul, .sns-news-card p + ol, .sns-news-card ul + p, .sns-news-card ol + p { margin-top: 0.6rem; }
 .sns-news-card ul { padding-left: 1.2rem; list-style: disc; }
 .sns-news-card ol { padding-left: 1.3rem; list-style: decimal; }
+/* Update 57: the photo of a piece of news, under the headline */
+.sns-news-photo { margin: 0 0 0.8rem; }
+.sns-news-photo img { display: block; width: 100%; max-height: 26rem; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); }
+.sns-news-photo-wait { min-height: 7rem; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; text-align: center; padding: 0.8rem; border: 1px dashed var(--line); border-radius: 10px; color: var(--ink-soft); font-size: 0.85rem; }
 
 /* the portal's Quick access: the title and a shortcut, then four tabs, and the choices of the chosen tab beneath them in rows */
 .sns-quick-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
@@ -510,3 +523,5 @@ textarea.sns-coc-input { resize: vertical; min-height: 4.2rem; line-height: 1.4;
 /* the tabs of Quick access are the main way round the members' portal, so the tabs that are not open are set in the softer ink (readable), not the faint one */
 [data-quick-tabs] > .sns-tab:not(.active) { color: var(--ink-soft); }
 [data-quick-panel] { --nav-card-desc: var(--ink-soft); }
+/* Update 57: the Communications heading of the members' portal opens and closes like "All expenses/purchases"; its small words use the softer ink as well */
+[data-quick-collapsible] .sns-collapsible-hint, [data-quick-collapsible] .sns-collapsible-head .sns-text-faint { color: var(--ink-soft); }

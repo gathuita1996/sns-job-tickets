@@ -229,7 +229,7 @@ await ok('the answers do not depend on the time zone of the computer: the same o
   const r = JSON.parse(first)
   assert.deepEqual(r, {
     paidAt: PAID, shown: '21 Nov 2026 05:50 PM', year: '26', expiresOn: '2026-12-21', end: '2026-12-21T21:00:00.000Z', line: 'Until 21 Dec 2026 · 28 days left', active: true, left: 28,
-    early: { key: '2027-01-20', carried: true, previousKey: '2026-12-21', leftDays: 20, paymentKey: '2026-12-31' }, across: '2026-11-19',
+    early: { key: '2027-01-20', carried: true, previousKey: '2026-12-21', leftDays: 20, paymentKey: '2026-12-31', expired: false }, across: '2026-11-19',
   })
 })
 
@@ -313,17 +313,17 @@ await ok('the tooltip says the subscription runs through the end of that day, Ke
 await ok('paying again before the days run out keeps what was left: the new 30 days start from the old expiry date', () => {
   const first = rec(1, 7, '2026-11-01T07:00:00Z')                                         // paid 1 Nov, runs through 1 Dec
   // paying on 20 Nov: 11 days were left, so the 30 new days start from 1 Dec and run through 31 Dec (not 20 Dec)
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-20T07:00:00Z', receipts: [first] }), { key: '2026-12-31', carried: true, previousKey: '2026-12-01', leftDays: 11, paymentKey: '2026-12-20' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-20T07:00:00Z', receipts: [first] }), { key: '2026-12-31', carried: true, previousKey: '2026-12-01', leftDays: 11, paymentKey: '2026-12-20', expired: false })
   // paying the next day after the first one: 30 days are left, and all of them are kept
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-02T07:00:00Z', receipts: [first] }), { key: '2026-12-31', carried: true, previousKey: '2026-12-01', leftDays: 29, paymentKey: '2026-12-02' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-02T07:00:00Z', receipts: [first] }), { key: '2026-12-31', carried: true, previousKey: '2026-12-01', leftDays: 29, paymentKey: '2026-12-02', expired: false })
   // paying on the very last day: nothing is left to keep, so it is simply 30 days from the payment day
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-12-01T07:00:00Z', receipts: [first] }), { key: '2026-12-31', carried: false, previousKey: '2026-12-01', leftDays: 0, paymentKey: '2026-12-31' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-12-01T07:00:00Z', receipts: [first] }), { key: '2026-12-31', carried: false, previousKey: '2026-12-01', leftDays: 0, paymentKey: '2026-12-31', expired: false })   // still running on the payment day
   // paying after it ran out starts again from the payment day
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-12-02T07:00:00Z', receipts: [first] }), { key: '2027-01-01', carried: false, previousKey: '2026-12-01', leftDays: 0, paymentKey: '2027-01-01' })
-  assert.deepEqual(suggestExpiry({ paidAt: '2027-03-15T07:00:00Z', receipts: [first] }), { key: '2027-04-14', carried: false, previousKey: '2026-12-01', leftDays: 0, paymentKey: '2027-04-14' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-12-02T07:00:00Z', receipts: [first] }), { key: '2027-01-01', carried: false, previousKey: '2026-12-01', leftDays: 0, paymentKey: '2027-01-01', expired: true })   // had run out the day before
+  assert.deepEqual(suggestExpiry({ paidAt: '2027-03-15T07:00:00Z', receipts: [first] }), { key: '2027-04-14', carried: false, previousKey: '2026-12-01', leftDays: 0, paymentKey: '2027-04-14', expired: true })
   // a customer with no receipt: simply 30 days from the payment day
-  for (const none of [[], null, undefined]) assert.deepEqual(suggestExpiry({ paidAt: PAID, receipts: none }), { key: '2026-12-21', carried: false, previousKey: null, leftDays: 0, paymentKey: '2026-12-21' })
-  assert.deepEqual(suggestExpiry({ paidAt: PAID }), { key: '2026-12-21', carried: false, previousKey: null, leftDays: 0, paymentKey: '2026-12-21' })
+  for (const none of [[], null, undefined]) assert.deepEqual(suggestExpiry({ paidAt: PAID, receipts: none }), { key: '2026-12-21', carried: false, previousKey: null, leftDays: 0, paymentKey: '2026-12-21', expired: false })   // nothing known, so nothing to suggest
+  assert.deepEqual(suggestExpiry({ paidAt: PAID }), { key: '2026-12-21', carried: false, previousKey: null, leftDays: 0, paymentKey: '2026-12-21', expired: false })
   // a different number of days
   assert.equal(suggestExpiry({ paidAt: '2026-11-20T07:00:00Z', days: 7, receipts: [first] }).key, '2026-12-08')
   assert.equal(suggestExpiry({ paidAt: PAID, days: 7 }).key, '2026-11-28')
@@ -342,19 +342,19 @@ await ok('several payments in a row each keep what was left, the highest expiry 
   const first = rec(1, 7, '2026-11-01T07:00:00Z')                                         // through 1 Dec
   const second = rec(2, 7, '2026-11-20T07:00:00Z', 30, '2026-12-31')                      // paid early: through 31 Dec
   // the third payment, on 25 Dec: 6 days left on the second, so it runs through 30 Jan
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-12-25T07:00:00Z', receipts: [first, second] }), { key: '2027-01-30', carried: true, previousKey: '2026-12-31', leftDays: 6, paymentKey: '2027-01-24' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-12-25T07:00:00Z', receipts: [first, second] }), { key: '2027-01-30', carried: true, previousKey: '2026-12-31', leftDays: 6, paymentKey: '2027-01-24', expired: false })
   assert.equal(suggestExpiry({ paidAt: '2026-12-25T07:00:00Z', receipts: [second, first] }).key, '2027-01-30')     // the order the rows arrive in makes no difference
   // an admin set a far date on an earlier receipt (98 days left): all of it is kept
   const edited = rec(3, 7, '2026-11-10T07:00:00Z', 30, '2027-03-01')
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-23T07:00:00Z', receipts: [first, edited] }), { key: '2027-03-31', carried: true, previousKey: '2027-03-01', leftDays: 98, paymentKey: '2026-12-23' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-23T07:00:00Z', receipts: [first, edited] }), { key: '2027-03-31', carried: true, previousKey: '2027-03-01', leftDays: 98, paymentKey: '2026-12-23', expired: false })
   // a receipt for a payment made LATER than this one (entered late, or an older payment sent afterwards) is not counted
   const later = rec(5, 7, '2026-11-25T07:00:00Z')
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-20T07:00:00Z', receipts: [later] }), { key: '2026-12-20', carried: false, previousKey: null, leftDays: 0, paymentKey: '2026-12-20' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-20T07:00:00Z', receipts: [later] }), { key: '2026-12-20', carried: false, previousKey: null, leftDays: 0, paymentKey: '2026-12-20', expired: false })
   // ...nor one for the very same moment
   assert.equal(suggestExpiry({ paidAt: '2026-11-25T07:00:00Z', receipts: [later] }).carried, false)
   // receipts from before this update have no expiry date of their own: it is read from when they ended
   const old = { id: 9, customerId: 7, paidAt: '2026-11-01T07:00:00Z', validUntil: '2026-12-01T07:00:00Z', daysCovered: 30 }
-  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-20T07:00:00Z', receipts: [old] }), { key: '2026-12-31', carried: true, previousKey: '2026-12-01', leftDays: 11, paymentKey: '2026-12-20' })
+  assert.deepEqual(suggestExpiry({ paidAt: '2026-11-20T07:00:00Z', receipts: [old] }), { key: '2026-12-31', carried: true, previousKey: '2026-12-01', leftDays: 11, paymentKey: '2026-12-20', expired: false })
   // a receipt row with no usable date at all is ignored rather than breaking the screen
   assert.equal(suggestExpiry({ paidAt: PAID, receipts: [{ id: 1, paidAt: '2026-11-01T07:00:00Z', expiresOn: 'junk', validUntil: 'junk' }] }).carried, false)
 })
@@ -524,10 +524,11 @@ await ok('the note under the receipt says it is valid for 30 days and when it ex
   assert.ok(!/from the date of payment|Valid until/i.test(subscriptionNote() + expiryNote('2026-12-21') + subscriptionSentence(30, '2026-12-21')), 'the old wording is gone')
 })
 
-await ok('the line for a customer whose subscription had run out is short, plain and says exactly what to do (Update 56)', () => {
-  assert.equal(RECONNECT_NOTE, 'If your subscription had expired, you may need to switch your router off and on to reconnect.')
-  assert.ok(RECONNECT_NOTE.length <= 100 && RECONNECT_NOTE.split(' ').length <= 20, 'short')
-  assert.ok(/^If your subscription had expired/.test(RECONNECT_NOTE) && /router off and on/.test(RECONNECT_NOTE) && /reconnect\.$/.test(RECONNECT_NOTE))
+await ok('the line for a customer whose subscription had run out is short, plain and says exactly what to do (Update 56, said plainly since Update 57)', () => {
+  assert.equal(RECONNECT_NOTE, 'Your previous subscription had expired, so you may need to switch your router off and on to reconnect.')
+  assert.ok(RECONNECT_NOTE.length <= 110 && RECONNECT_NOTE.split(' ').length <= 20, 'short')
+  assert.ok(/^Your previous subscription had expired/.test(RECONNECT_NOTE) && /router off and on/.test(RECONNECT_NOTE) && /reconnect\.$/.test(RECONNECT_NOTE))
+  assert.ok(!/^If /.test(RECONNECT_NOTE), 'it is no longer an "if": the admin says the subscription had expired, so the line says so')
   assert.ok(!/[\n\t]/.test(RECONNECT_NOTE) && !/ {2}/.test(RECONNECT_NOTE), 'one clean line, so WhatsApp accepts it inside a blank too')
 })
 
@@ -559,11 +560,16 @@ await ok('the WhatsApp message carries every fact, the link, and when the subscr
     LINK,
     '',
     'Your internet subscription is valid for 30 days and expires on 21 Dec 2026.',
-    'If your subscription had expired, you may need to switch your router off and on to reconnect.',
     '',
     'Swahili Net Solution',
     'Fast. Reliable. Always Connected.',
   ].join('\n'))
+  assert.ok(!m.includes(RECONNECT_NOTE) && !/router/i.test(m), 'without the tick, there is no word about the router')
+  // ticked "the subscription had expired": the sentence follows the date, on its own line
+  const e = buildWhatsAppMessage({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2026-12-21', link: LINK, expired: true })
+  assert.equal(e, m.replace('expires on 21 Dec 2026.\n', `expires on 21 Dec 2026.\n${RECONNECT_NOTE}\n`), 'only that one line is added')
+  assert.equal(e.split('\n').filter((l) => l === RECONNECT_NOTE).length, 1)
+  for (const notTrue of [false, undefined, null, 0, 'yes', 1, 'true']) assert.equal(buildWhatsAppMessage({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2026-12-21', link: LINK, expired: notTrue }), m, `only a real true adds the line (${String(notTrue)})`)
   assert.match(buildWhatsAppMessage({ firstName: '', amount: 1, code: 'X', paidAt: PAID, receiptNo: '1', link: LINK }), /^Hello there,/)
   assert.match(buildWhatsAppMessage({ firstName: '  ', amount: 1, code: 'X', paidAt: PAID, receiptNo: '1', link: LINK }), /^Hello there,/)
   // paid before the days ran out: the date it really expires on is the one in the message
@@ -589,17 +595,21 @@ await ok('the link opens WhatsApp on the customer\'s number with the whole messa
 // 7. The receipt PDF
 // ======================================================================================================================
 const model = receiptModel({ customerName: 'Amina Hassan', paidAt: PAID, amount: 2000, code: 'UKL41383DB', receiptNo: 'SNS/26/1008' })
+const expiredModel = receiptModel({ customerName: 'Amina Hassan', paidAt: PAID, amount: 2000, code: 'UKL41383DB', receiptNo: 'SNS/26/1008', expired: true })
 const asText = (bytes) => Buffer.from(bytes).toString('latin1')
 const texts = (m) => buildReceiptLayout(m).filter((i) => i.kind === 'text').map((i) => i.text)
 
 await ok('the receipt page shows the customer, the invoice number, the code, the amount, the exact date and time, and the note', () => {
   const all = texts(model).join('\n')
-  for (const want of ['Amina Hassan', 'SNS/26/1008', 'UKL41383DB', 'Ksh 2,000.00', '21 Nov 2026 05:50 PM', 'Your internet subscription is valid for 30 days.', 'It expires on 21 Dec 2026.', RECONNECT_NOTE]) assert.ok(all.includes(want), `missing: ${want}\n${all}`)
+  for (const want of ['Amina Hassan', 'SNS/26/1008', 'UKL41383DB', 'Ksh 2,000.00', '21 Nov 2026 05:50 PM', 'Your internet subscription is valid for 30 days.', 'It expires on 21 Dec 2026.']) assert.ok(all.includes(want), `missing: ${want}\n${all}`)
   assert.ok(!/from the date of payment|Valid until/i.test(all), 'the old wording is gone')
+  // the line about the router is there only when the admin said the subscription had expired (Update 57)
+  assert.ok(!all.includes(RECONNECT_NOTE) && !/router/i.test(all), 'no router line on an ordinary receipt')
+  assert.ok(texts(expiredModel).join('\n').includes(RECONNECT_NOTE), 'the router line on a receipt for an expired subscription')
 })
 
-await ok('the note box holds all its lines (the blue bar runs from above NOTE to below the last line), the last line fits the page, and nothing else is in its way (Update 56)', () => {
-  const items = buildReceiptLayout(model)
+await ok('the note box holds all its lines (the blue bar runs from above NOTE to below the last line), the last line fits the page, and nothing else is in its way (Update 56; the router line only when expired, Update 57)', () => {
+  const items = buildReceiptLayout(expiredModel)
   const textOf = (str) => items.find((i) => i.kind === 'text' && i.text === str)
   const label = textOf('NOTE'), l1 = textOf('Your internet subscription is valid for 30 days.'), l2 = textOf('It expires on 21 Dec 2026.'), l3 = textOf(RECONNECT_NOTE)
   assert.ok(label && l1 && l2 && l3)
@@ -612,6 +622,21 @@ await ok('the note box holds all its lines (the blue bar runs from above NOTE to
   const below = items.filter((i) => (i.kind === 'text' || i.kind === 'rect' || i.kind === 'line') && i !== bar && i !== l3 && (i.y !== undefined ? i.y : i.y1) < l3.y + 10 && (i.y !== undefined ? i.y : i.y1) > bar.y - 10 && (i.kind !== 'rect' || i.h > 1))
   assert.equal(below.length, 0, 'nothing else sits in the note\'s area')
   assert.ok(bar.y > 130, 'and it ends well above the footer')
+})
+
+await ok('without the router line the note box is the short one: the bar holds NOTE and its two lines and leaves no empty space under them (Update 57)', () => {
+  const items = buildReceiptLayout(model)
+  const textOf = (str) => items.find((i) => i.kind === 'text' && i.text === str)
+  const label = textOf('NOTE'), l1 = textOf('Your internet subscription is valid for 30 days.'), l2 = textOf('It expires on 21 Dec 2026.')
+  assert.ok(label && l1 && l2)
+  const bar = items.find((i) => i.kind === 'rect' && i.x === 43.2 && i.w === 3)
+  assert.ok(bar, 'the blue bar')
+  assert.ok(bar.y < l2.y - 5 && bar.y + bar.h > label.y + 7, `the bar (${bar.y}..${bar.y + bar.h}) holds the lines (${l2.y}..${label.y})`)
+  assert.ok(l2.y - bar.y < 10, 'the bar ends just under the last line, not a whole empty line below it')
+  const long = buildReceiptLayout(expiredModel).find((i) => i.kind === 'rect' && i.x === 43.2 && i.w === 3)
+  assert.equal(long.y + long.h, bar.y + bar.h, 'both shapes start at the same height, so the top of the box does not move')
+  assert.ok(long.h - bar.h > 13 && long.h - bar.h < 16, 'the long one is exactly one line taller')
+  assert.equal(items.filter((i) => i.kind === 'text').length + 1, buildReceiptLayout(expiredModel).filter((i) => i.kind === 'text').length, 'the router line is the only difference in the words')
 })
 
 await ok('the date the receipt says it expires on is the expiry date of the receipt, which can be later than 30 days when the customer paid early', () => {
@@ -656,8 +681,11 @@ await ok('the PDF is a real, well-formed file: header, every object where the ta
 
 await ok('the words are in the PDF as real text (so it can be searched and read aloud), not a picture of text', async () => {
   const t = asText(await makeReceiptPdf(model, { createdAt: NOW }))
-  for (const want of ['(Amina Hassan) Tj', '(UKL41383DB) Tj', '(Ksh 2,000.00) Tj', '(Your internet subscription is valid for 30 days.) Tj', '(It expires on 21 Dec 2026.) Tj', `(${RECONNECT_NOTE}) Tj`]) assert.ok(t.includes(want), want)
+  for (const want of ['(Amina Hassan) Tj', '(UKL41383DB) Tj', '(Ksh 2,000.00) Tj', '(Your internet subscription is valid for 30 days.) Tj', '(It expires on 21 Dec 2026.) Tj']) assert.ok(t.includes(want), want)
   assert.ok(t.includes('(21 Nov 2026 05:50 PM) Tj'))
+  assert.ok(!t.includes('router'), 'no router line in the PDF of an ordinary receipt (Update 57)')
+  const e = asText(await makeReceiptPdf(expiredModel, { createdAt: NOW }))
+  assert.ok(e.includes(`(${RECONNECT_NOTE}) Tj`), 'and the line is there as real text when the subscription had expired')
 })
 
 await ok('the same receipt always makes the same file, and a receipt made again from the stored row is identical', async () => {
@@ -669,6 +697,13 @@ await ok('the same receipt always makes the same file, and a receipt made again 
   assert.equal(Buffer.compare(Buffer.from(a), Buffer.from(c)), 0)
   const noDate = await makeReceiptPdf(modelFromReceipt({ ...row, expiresOn: undefined }), { createdAt: NOW })               // a row with no expiry date of its own
   assert.equal(Buffer.compare(Buffer.from(a), Buffer.from(noDate)), 0)
+  // the router line follows the stored flag, so a copy made again from the row says what the first one said (Update 57)
+  const e1 = await makeReceiptPdf(expiredModel, { createdAt: NOW })
+  const e2 = await makeReceiptPdf(modelFromReceipt({ ...row, accountExpired: true }), { createdAt: NOW })
+  assert.equal(Buffer.compare(Buffer.from(e1), Buffer.from(e2)), 0)
+  assert.notEqual(Buffer.compare(Buffer.from(a), Buffer.from(e1)), 0, 'and it is not the same file as the one without the line')
+  const e3 = await makeReceiptPdf(modelFromReceipt({ ...row, accountExpired: false }), { createdAt: NOW })
+  assert.equal(Buffer.compare(Buffer.from(a), Buffer.from(e3)), 0)
 })
 
 await ok('awkward characters in a name cannot break the PDF', async () => {
@@ -741,6 +776,26 @@ await ok('sending a receipt: the PDF is kept first, then the row is recorded, wi
   assert.equal(subscriptionOf([out.receipt], NOW).active, true)                        // and that is what makes the customer Active
 })
 
+await ok('the admin says the subscription had expired: the row records it, and the receipt page carries the router line (Update 57)', async () => {
+  for (const [expired, stored] of [[true, true], [false, false], [undefined, false], ['yes', false]]) {
+    const client = pretendClient()
+    const out = await issueReceipt({ client, customer: amina, payment, receiptNo: 'SNS/26/1008', expired, now: NOW })
+    assert.equal(client.log[1].row.account_expired, stored ? true : undefined, String(expired))
+    assert.equal('account_expired' in client.log[1].row, stored, `the tick is sent only when it is ticked (${String(expired)})`)       // so that sending receipts still works before update 57 is run
+    const pdf = asText(new Uint8Array(await client.log[0].blob.arrayBuffer()))
+    assert.equal(pdf.includes(`(${RECONNECT_NOTE}) Tj`), stored, `the PDF follows the tick (${String(expired)})`)
+    assert.equal(client.log[1].row.expires_on, '2026-12-21')                                    // nothing else changes
+  }
+  // what the database sends back is what the screens read
+  assert.equal(mapReceipt({ id: 1, receipt_no: 'a', mpesa_code: 'b', account_expired: true }).accountExpired, true)
+  assert.equal(mapReceipt({ id: 1, receipt_no: 'a', mpesa_code: 'b', account_expired: false }).accountExpired, false)
+  assert.equal(mapReceipt({ id: 1, receipt_no: 'a', mpesa_code: 'b' }).accountExpired, false, 'a row from before this update has no tick')
+  // a receipt sent again later from its saved row says the same as it did the first time
+  const customer = { firstName: 'Amina' }
+  const said = (accountExpired) => messageForReceipt(customer, { amount: 2000, mpesaCode: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', daysCovered: 30, expiresOn: '2026-12-21', accountExpired }, LINK)
+  assert.ok(said(true).includes(RECONNECT_NOTE)); assert.ok(!said(false).includes('router')); assert.ok(!said(undefined).includes('router'))
+})
+
 await ok('an admin can choose the expiry date: the row, the receipt page and the customer\'s status all carry it', async () => {
   const client = pretendClient()
   const out = await issueReceipt({ client, customer: amina, payment, receiptNo: 'SNS/26/1008', expiresOn: '2027-01-15', now: NOW })
@@ -808,6 +863,7 @@ await ok('if recording fails, the kept PDF is removed again, and the reason is e
     [{ code: 'P0001', message: 'The expiry date is too far after the payment date' }, 'bad_expiry', /too far away/],
     [{ code: '23514', message: 'new row for relation "customer_receipts" violates check constraint "customer_receipts_expiry_after_payment"' }, 'bad_expiry', /must be after the payment date/],
     [{ code: '23514', message: 'new row for relation "customer_receipts" violates check constraint "customer_receipts_expiry_not_far"' }, 'bad_expiry', /too far away/],
+    [{ code: 'PGRST204', message: "Could not find the 'account_expired' column of 'customer_receipts' in the schema cache" }, 'needs_update', /needs update 57 in the database: run supabase\/update-57-migration\.sql first\. Until then, send the receipt without the tick/],
     [{ code: '08006', message: 'connection failure' }, 'save_failed', /could not be saved, so it was not sent/],
     [null, 'save_failed', /could not be saved/],
   ]
@@ -864,7 +920,7 @@ await ok('sending an old receipt again uses that receipt\'s own facts and its ow
 
 await ok('a row from the database becomes what the app holds', () => {
   const r = mapReceipt({ id: 5, customer_id: 1, customer_name: 'Amina Hassan', customer_contact: null, receipt_no: 'SNS/26/1008', mpesa_code: 'UKL41383DB', amount: '2000.00', paid_at: PAID, valid_until: '2026-12-21T21:00:00+00:00', expires_on: '2026-12-21', days_covered: 30, payer_name: null, account_ref: null, mpesa_message: null, file_path: null, sent_via: null, sent_by: null, sent_at: PAID })
-  assert.deepEqual(r, { id: 5, customerId: 1, customerName: 'Amina Hassan', customerContact: '', receiptNo: 'SNS/26/1008', mpesaCode: 'UKL41383DB', amount: 2000, paidAt: PAID, validUntil: '2026-12-21T21:00:00+00:00', expiresOn: '2026-12-21', daysCovered: 30, payerName: '', accountRef: '', mpesaMessage: '', filePath: null, sentVia: 'whatsapp', sentBy: null, sentAt: PAID })
+  assert.deepEqual(r, { id: 5, customerId: 1, customerName: 'Amina Hassan', customerContact: '', receiptNo: 'SNS/26/1008', mpesaCode: 'UKL41383DB', amount: 2000, paidAt: PAID, validUntil: '2026-12-21T21:00:00+00:00', expiresOn: '2026-12-21', daysCovered: 30, accountExpired: false, payerName: '', accountRef: '', mpesaMessage: '', filePath: null, sentVia: 'whatsapp', sentBy: null, sentAt: PAID })
   assert.equal(mapReceipt({ id: 6, customer_id: null, amount: 'x', days_covered: null, receipt_no: 'a', mpesa_code: 'b' }).customerId, null)    // a customer who was deleted
   // a row with no expiry date of its own (a copy of the data from before this update) gets it from when it ended
   assert.equal(mapReceipt({ id: 8, receipt_no: 'a', mpesa_code: 'b', valid_until: '2026-12-21T14:50:00+00:00' }).expiresOn, '2026-12-21')
@@ -874,7 +930,7 @@ await ok('a row from the database becomes what the app holds', () => {
   assert.equal(mapReceipt({ id: 8, receipt_no: 'a', mpesa_code: 'b', expires_on: '2026-12-21T00:00:00' }).expiresOn, '2026-12-21')                  // a date that arrives with a time on it
   assert.equal(subscriptionOf([r], NOW).active, true)                                  // the database's timestamp text works as it is  // and a row with everything filled in keeps every piece of it
   const full = mapReceipt({ id: 7, customer_id: 2, customer_name: 'Baraka Otieno', customer_contact: '0722000111', receipt_no: '10/1002', mpesa_code: 'OLD1234567', amount: 1500, paid_at: '2026-10-01T07:00:00+00:00', valid_until: '2026-10-31T21:00:00+00:00', expires_on: '2026-10-31', days_covered: 45, payer_name: 'BARAKA OTIENO', account_ref: '899118', mpesa_message: 'OLD1234567 Confirmed.', file_path: 'tok/Receipt-10-1002.pdf', sent_via: 'email', sent_by: 'u-admin', sent_at: '2026-10-01T07:05:00+00:00' })
-  assert.deepEqual(full, { id: 7, customerId: 2, customerName: 'Baraka Otieno', customerContact: '0722000111', receiptNo: '10/1002', mpesaCode: 'OLD1234567', amount: 1500, paidAt: '2026-10-01T07:00:00+00:00', validUntil: '2026-10-31T21:00:00+00:00', expiresOn: '2026-10-31', daysCovered: 45, payerName: 'BARAKA OTIENO', accountRef: '899118', mpesaMessage: 'OLD1234567 Confirmed.', filePath: 'tok/Receipt-10-1002.pdf', sentVia: 'email', sentBy: 'u-admin', sentAt: '2026-10-01T07:05:00+00:00' })
+  assert.deepEqual(full, { id: 7, customerId: 2, customerName: 'Baraka Otieno', customerContact: '0722000111', receiptNo: '10/1002', mpesaCode: 'OLD1234567', amount: 1500, paidAt: '2026-10-01T07:00:00+00:00', validUntil: '2026-10-31T21:00:00+00:00', expiresOn: '2026-10-31', daysCovered: 45, accountExpired: false, payerName: 'BARAKA OTIENO', accountRef: '899118', mpesaMessage: 'OLD1234567 Confirmed.', filePath: 'tok/Receipt-10-1002.pdf', sentVia: 'email', sentBy: 'u-admin', sentAt: '2026-10-01T07:05:00+00:00' })
 })
 
 await ok('a row of the message log becomes what the app holds, with blanks as blanks', () => {
@@ -1067,6 +1123,35 @@ await ok('the message log: admins can read it, nobody signed in can change it, a
 // ======================================================================================================================
 // 11. The app carries it
 // ======================================================================================================================
+await ok('the "subscription had expired" box on the send screen (Update 57): the admin ticks it, it starts from what the receipts say, and everything the customer gets follows it', () => {
+  const src = read('src/components/SendReceipt.jsx')
+  const strip = src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
+  // the box itself
+  assert.match(strip, /const \[expired, setExpired\] = useState\(false\)/, 'not ticked until the screen has looked at the receipts')
+  assert.match(strip, /<input id="receipt-expired" type="checkbox" checked=\{expired\} onChange=\{\(e\) => setExpired\(e\.target\.checked\)\} aria-describedby="receipt-expired-hint" data-receipt-expired="true"/)
+  assert.match(strip, /<strong>The subscription had expired<\/strong> when \{person\} paid/)
+  assert.match(strip, /data-receipt-expired-box="true"/); assert.match(strip, /data-receipt-expired-why="true"/); assert.match(strip, /data-receipt-expired-line="true"/)
+  // it starts from the suggestion (an earlier receipt that ended before this payment), and the admin can change it
+  assert.match(strip, /setExpired\(s\.expired === true\)/)
+  assert.ok(strip.indexOf('setExpired(s.expired === true)') < strip.indexOf('setStage(\'send\')') || /setExpired\(s\.expired === true\)[\s\S]{0,400}setStage/.test(strip), 'it is set before the next screen is shown')
+  assert.match(strip, /Ticked because \$\{person\}'s earlier subscription ended on \$\{formatDayKey\(suggestion\.previousKey\)\}, before this payment\. Untick it if they were still connected\./)
+  assert.match(strip, /Not ticked because \$\{person\}'s earlier subscription ran through \$\{formatDayKey\(suggestion\.previousKey\)\}, which is not before this payment\. Tick it if they had lost their connection\./)
+  assert.match(strip, /Not ticked because this system has no earlier receipt for \$\{person\}\. Tick it if their subscription had expired\./)
+  // and what it decides goes everywhere: the receipt picture, the PDF, the manual message, the automatic message, and the row that is saved
+  assert.match(strip, /buildWhatsAppMessage\(\{[^}]*link: plan\.link, expired \}\)/, 'the message that opens in WhatsApp')
+  assert.match(strip, /receiptModel\(\{[^}]*expiresOn: expiresOn \|\| undefined, expired \}\)/, 'the receipt shown and made')
+  assert.match(strip, /templateParams\(\{[^}]*receiptNo, expiresOn, expired \}\)/, 'the words of the automatic message')
+  assert.match(strip, /issueReceipt\(\{ client, customer, payment, receiptNo, expiresOn, expired, file: plan \}\)/, 'the receipt that is saved')
+  assert.match(strip, /\[payment, name, receiptNo, expiresOn, expired\]\)/); assert.match(strip, /\[payment, plan, receiptNo, customer\.firstName, expired, expiresOn\]\)/)
+  assert.match(strip, /'The subscription had expired, so the receipt and the message tell the customer they may need to switch their router off and on\.' : 'The subscription had not expired, so there is no note about the router\.'/)
+  // the server sends the saved tick, never a guess
+  const server = read('netlify/lib/receiptSend.mjs')
+  assert.match(server, /account_expired/); assert.match(server, /expired: receipt\.account_expired === true/)
+  assert.match(read('src/lib/mappers.js'), /accountExpired: row\.account_expired === true/)
+  // the old, always-there note is gone from every place that words it
+  for (const file of ['src/lib/receiptText.js', 'src/lib/receiptLayout.js', 'src/lib/receipts.js', 'src/lib/whatsappTemplate.js']) assert.ok(!/If your subscription had expired/.test(read(file)), file)
+})
+
 await ok('the test chain runs this file, and the update is wired to the screens that use it', () => {
   const pkg = JSON.parse(read('package.json'))
   assert.match(pkg.scripts.test, /node scripts\/test-receipts\.mjs/)

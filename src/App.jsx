@@ -16,6 +16,8 @@ import { ConductTab } from './components/CodeOfConduct'
 import { MemberLetters } from './components/WarningLetters'
 import { COMMISSION_DEPARTMENTS } from './lib/helpers'
 import { isProfileIncompleteError } from './lib/profileComplete'
+import { tidyTitle } from './lib/jobTitles'
+import { useJobTitles } from './components/JobTitleField'
 import { FAULT_REPORT_MESSAGE, isFaultReportError } from './lib/faultReport'
 import { LoadingScreen, Toast } from './components/shared'
 import { LoginView, SignupView, ForgotPasswordView, ResetPasswordView } from './components/Auth'
@@ -23,6 +25,7 @@ import MemberDashboard from './components/MemberDashboard'
 import AdminDashboard from './components/AdminDashboard'
 
 export default function App() {
+  const { reload: reloadJobTitles } = useJobTitles()        // update 57: the shared list of job titles is read again after a profile is saved
   const [booting, setBooting] = useState(true)
   const [currentUser, setCurrentUser] = useState(null)
   const [jobs, setJobs] = useState([])
@@ -71,6 +74,7 @@ export default function App() {
   const [authNotice, setAuthNotice] = useState('')
   const [toast, setToast] = useState(null)
   const currentUserRef = useRef(null)
+  const commPhotos = useRef(new Map())                          // the photos of news read so far, by the id of the news (Update 57)
 
   function showToast(message, type) { setToast({ message, type: type || 'success' }) }
 
@@ -403,7 +407,7 @@ export default function App() {
             username: form.username.trim(),
             full_name: form.fullName.trim(),
             contact: form.contact.trim(),
-            title: form.title.trim() || null,
+            title: tidyTitle(form.title) || null,
             access_code: form.accessCode.trim(),
             department: form.department,
           },
@@ -675,11 +679,22 @@ export default function App() {
     const { data, error } = await supabase.rpc('issue_communication', issueParams(clean))
     if (error) {
       await refreshCommunications()
-      return { ok: false, message: communicationErrorMessage(error) }
+      return { ok: false, message: communicationErrorMessage(error, undefined, { photo: Boolean(clean.photo) }) }
     }
     await refreshCommunications()
     const row = Array.isArray(data) ? data[0] : data
     return { ok: true, communication: row ? mapCommunication(row) : null }
+  }
+
+  // The photo of a piece of news (Update 57), read when the news is opened. A photo never changes once it is posted, so the ones read are kept for the next time.
+  async function handleLoadCommunicationPhoto(communication) {
+    const kept = commPhotos.current
+    if (kept.has(communication.id)) return kept.get(communication.id)
+    const { data, error } = await supabase.from('communication_photos').select('photo').eq('communication_id', communication.id).maybeSingle()
+    if (error) throw error
+    const url = data && typeof data.photo === 'string' ? data.photo : ''
+    if (url) { kept.set(communication.id, url); if (kept.size > 12) kept.delete(kept.keys().next().value) }
+    return url
   }
 
   // A person opening a paper that was sent to them: the database remembers the first time (that is what takes away the "New" mark and tells the Director it was read)
@@ -1226,6 +1241,7 @@ export default function App() {
       const text = String(error.message || '')
       showToast(error.code === '23505' && text.includes('employee_number') ? 'That employee number is already used by someone else.'
         : error.code === '23505' && text.includes('username') ? 'That username is already taken.'
+        : /job title/i.test(text) ? text                // update 57: the database's own words about a job title it will not keep ("too short", "only for the Managing Director", ...)
         : 'Failed to update profile.', 'error')
       return false
     }
@@ -1255,6 +1271,7 @@ export default function App() {
     }
     showToast('Profile updated.')
     await readBack()
+    reloadJobTitles()                       // update 57: a title typed after "Other" is now on the list for the next person
     return true
   }
 
@@ -1336,7 +1353,7 @@ export default function App() {
   const feed = feedItems({ communications: commRows, recipients: commRecipients, letters: currentUser.isDirector ? letterRows : myLetters, meId: currentUser.id })
   const communications = {
     feed, people: allUsers, loaded: commLoaded, error: commError, me: currentUser,
-    actions: { onIssue: handleIssueCommunication, onViewed: handleViewCommunication, onOpenLetter: handleOpenLetter, onWithdraw: handleWithdrawCommunication },
+    actions: { onIssue: handleIssueCommunication, onViewed: handleViewCommunication, onOpenLetter: handleOpenLetter, onWithdraw: handleWithdrawCommunication, onLoadPhoto: handleLoadCommunicationPhoto },
     forMember: (memberId) => feedItems({ communications: commRows, recipients: commRecipients, letters: [], meId: memberId }).filter((i) => i.toMe),
   }
   const extras = {

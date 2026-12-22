@@ -7,6 +7,7 @@
 //   * the list a person reads (feedItems): the papers sent to them, with the warning letters among the official letters, what is unread and
 //     how many there are of each kind.
 import { asShown, departmentName, firstNameOf, firstUnprintable, isPrintable, lettersIn, longDate, tidy } from './warningLetter.js'
+import { photoProblem } from './newsPhoto.js'
 
 export const TEMPLATE_VERSION = '2026-12-22'
 
@@ -97,8 +98,9 @@ export function bodyBlocks(body) {
   return blocks
 }
 // ---- checking a paper --------------------------------------------------------------------------------------------------------------
-// f: { kind, title, body, audience, department, members: [ids], signName, signTitle }      me: the signed-in person's id
-// -> { errors: { field: sentence }, clean: { kind, title, body, audience, department, members, signName, signTitle } }
+// f: { kind, title, body, audience, department, members: [ids], signName, signTitle, photo }      me: the signed-in person's id
+//   photo (Update 57): a piece of news can have one picture, as "data:image/jpeg;base64,..." (newsPhoto.js); it is optional, and no other kind has one
+// -> { errors: { field: sentence }, clean: { kind, title, body, audience, department, members, signName, signTitle, photo } }
 export function validateCommunication(f, { me } = {}) {
   const errors = {}
   const kind = f.kind
@@ -129,6 +131,13 @@ export function validateCommunication(f, { me } = {}) {
     else if (firstUnprintable(signTitle)) errors.signTitle = 'The signature has a character that cannot be printed in the paper.'
   }
 
+  let photo = null
+  if (kind === 'news' && f.photo) {
+    const problem = photoProblem(f.photo)
+    if (problem) errors.photo = problem
+    else photo = f.photo
+  }
+
   const audience = f.audience
   const members = Array.from(new Set((f.members || []).filter(Boolean)))
   let department = null
@@ -144,16 +153,18 @@ export function validateCommunication(f, { me } = {}) {
   }
   return {
     errors,
-    clean: { kind, title, body, audience, department, members: audience === 'members' ? members : [], signName, signTitle },
+    clean: { kind, title, body, audience, department, members: audience === 'members' ? members : [], signName, signTitle, photo },
   }
 }
 
 // what the form sends to issue_communication
+//   p_photo (Update 57) is only sent when the news has a photo, so everything else is sent exactly as before and works whether or not update 57 is in the database yet
 export function issueParams(clean) {
   return {
     p_kind: clean.kind, p_title: clean.title, p_body: clean.body, p_audience: clean.audience, p_department: clean.department,
     p_members: clean.audience === 'members' ? clean.members : null,
     p_sign_name: isFormal(clean.kind) ? clean.signName : null, p_sign_title: isFormal(clean.kind) ? clean.signTitle : null,
+    ...(clean.kind === 'news' && clean.photo ? { p_photo: clean.photo } : {}),
   }
 }
 
@@ -212,14 +223,16 @@ export function composeCommunication(comm, { blanks = false } = {}) {
 
 // ---- what the person is told when the database says no ------------------------------------------------------------------------------
 export const COMM_NEEDS_UPDATE = 'This needs update 56 in the database: run supabase/update-56-migration.sql first.'
-export function communicationErrorMessage(error, fallback = 'It could not be sent. Please try again.') {
+export const PHOTO_NEEDS_UPDATE = 'A photo needs update 57 in the database: run supabase/update-57-migration.sql first. (Until then the news can be posted without the photo.)'
+//   photo: true when the paper being sent has a photo (a database without update 57 cannot take it, and the sentence says so)
+export function communicationErrorMessage(error, fallback = 'It could not be sent. Please try again.', { photo = false } = {}) {
   if (!error) return ''
   const text = String(error.message || '')
   if (error.code === 'PGRST202' || error.code === 'PGRST205' || error.code === '42P01' || error.code === '42883'
-    || (/issue_communication|communications|communication_recipients/i.test(text) && /schema cache|does not exist|relation|function/i.test(text))) return COMM_NEEDS_UPDATE
+    || (/issue_communication|communications|communication_recipients|communication_photos/i.test(text) && /schema cache|does not exist|relation|function/i.test(text))) return photo ? PHOTO_NEEDS_UPDATE : COMM_NEEDS_UPDATE
   if (error.code === '42501' || /row-level security|permission denied/i.test(text)) return 'You are not allowed to send this kind of paper.'
   if (error.code === '23505' || /communications_ref_unique|duplicate key/i.test(text)) return 'Another paper was sent at the same moment. Please try again.'
-  if (/^(Only the Director|Only an admin|Please sign in|Choose |Write |The subject|The message|The news|The signature|The name|The title|An official letter|You cannot send|That person|There is nobody|Say why|Please keep the reason|This paper|A department)/.test(text)) return text
+  if (/^(Only the Director|Only an admin|Only news|Please sign in|Choose |Write |The subject|The message|The news|The photo|The signature|The name|The title|An official letter|You cannot send|That person|There is nobody|Say why|Please keep the reason|This paper|A department)/.test(text)) return text
   return fallback
 }
 

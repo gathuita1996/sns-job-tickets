@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, CheckCircle2, Copy, MinusCircle, RefreshCw, X, XCircle } from 'lucide-react'
 import { RECEIPT_TEMPLATE } from '../lib/whatsappTemplate'
 import { runWhatsappCheck } from '../lib/whatsappApi'
+import { OFFICIAL_WHATSAPP } from '../lib/phone'
 
 const STATE_ICON = { ok: CheckCircle2, warn: AlertTriangle, bad: XCircle, skip: MinusCircle }
 const STATE_COLOR = { ok: 'var(--confirmed)', warn: 'var(--stamp-deep)', bad: 'var(--danger)', skip: 'var(--ink-faint)' }
@@ -69,8 +70,11 @@ export default function WhatsappSetup({ client, status, onChecked, onClose }) {
 
         <div style={{ padding: '1.1rem 1.2rem 1.4rem' }}>
           <p className="sns-text-soft" style={{ fontSize: '0.86rem', marginBottom: '1rem' }}>
-            With automatic sending, a receipt goes straight to the customer from the business WhatsApp number, with the PDF attached, and you can see whether it was delivered and read.
+            With automatic sending, a receipt goes straight to the customer from the company's official WhatsApp number, with the PDF attached, and you can see whether it was delivered and read.
             Until everything below is green, each receipt simply opens WhatsApp for you to press Send, as before.
+          </p>
+          <p data-official-whatsapp="true" style={{ fontSize: '0.86rem', marginBottom: '1rem', background: 'var(--confirmed-pale)', borderRadius: 9, padding: '0.6rem 0.8rem' }}>
+            The official WhatsApp number is <strong className="sns-mono">{OFFICIAL_WHATSAPP.local}</strong>. It is the number to register with Meta, so that customers see receipts and messages coming from it.
           </p>
 
           {/* ---- the check ---------------------------------------------------------------------------------------------- */}

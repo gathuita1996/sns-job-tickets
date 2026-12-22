@@ -4,17 +4,19 @@
 // Update 56: the new letterhead and as many pages as the words need (letterLayout.js); the same builder serves every kind of paper.
 import { composeLetter } from './warningLetter.js'
 import { KIND_LABEL, composeCommunication } from './communications.js'
-import { fitDocument } from './letterLayout.js'
+import { WARNING_LETTER_MAX_PAGES, fitDocument } from './letterLayout.js'
 import { buildLetterPdf } from './letterPdf.js'
 import { COMPANY } from './codeOfConduct.js'
 
 // the words and the pages: { model, layout }
-//   layout: { pages, pageCount, size (the text size in points), fits (false when it would need more than MAX_PAGES), fewest, shrunk }
-export function prepareDocument(model) {
-  return { model, layout: fitDocument(model) }
+//   layout: { pages, pageCount, size (the text size in points), fits (false when it would need more than maxPages), fewest, shrunk, maxPages }
+//   maxPages: the most pages the paper may take (without it, the limit of every other paper, MAX_PAGES)
+export function prepareDocument(model, { maxPages } = {}) {
+  return { model, layout: fitDocument(model, { maxPages }) }
 }
+// a warning letter takes two pages at the most (Update 57)
 export function prepareLetter(letter, options) {
-  return prepareDocument(composeLetter(letter, options))
+  return prepareDocument(composeLetter(letter, options), { maxPages: WARNING_LETTER_MAX_PAGES })
 }
 export function prepareCommunication(comm, options) {
   return prepareDocument(composeCommunication(comm, options))

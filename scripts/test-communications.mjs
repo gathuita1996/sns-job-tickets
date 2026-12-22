@@ -586,6 +586,19 @@ await ok('the members\' portal: "Quick access" with four tabs (Jobs, Customers, 
   const comms = panel('communications')
   assert.ok(/label="All communications"/.test(comms) && /KINDS\.map\(\(k\) => \(/.test(comms) && /label=\{KIND_PLURAL\[k\]\}/.test(comms), 'Communications: all of them, then one for each kind')
   assert.ok(/badge=\{commCounts\.unread\}/.test(comms) && /badge=\{commCounts\.unreadBy\[k\]\}/.test(comms), 'with how many are new')
+  const commFull = dash.slice(dash.indexOf("{quickTab === 'communications' && "), dash.indexOf('</Collapsible>', dash.indexOf("{quickTab === 'communications' && ")) + '</Collapsible>'.length)
+  // Update 57: the many choices of Communications are folded away until the heading is clicked, like "All expenses/purchases" in the admin portal
+  assert.ok(/import Collapsible from '\.\/Collapsible'/.test(dash), 'the same component the admin portal folds "All expenses/purchases" with')
+  assert.ok(/<Collapsible title="Communications" summary=\{commCounts\.all === 0 \? 'Nothing yet' : `\$\{commCounts\.all\} in all`\}/.test(comms), 'a heading with how many there are')
+  assert.ok(/badge=\{commCounts\.unread > 0 \? <span className="sns-badge sns-badge-new" data-comm-unread=\{commCounts\.unread\}>\{commCounts\.unread\} new<\/span> : null\}>/.test(comms), 'and how many are new, so a new one is seen without opening it')
+  assert.ok(!/defaultOpen/.test(commFull), 'closed until clicked')
+  assert.ok(commFull.indexOf('<Collapsible') < commFull.indexOf('label="All communications"') && /KINDS\.map/.test(commFull) && commFull.indexOf('KINDS.map') < commFull.indexOf('</Collapsible>'), 'all the choices are inside the folding part')
+  assert.ok(/style=\{\{ gridColumn: '1 \/ -1' \}\} data-quick-collapsible="communications"/.test(commFull), 'the heading spans the whole row')
+  assert.ok(/data-quick-comm-choices="true"/.test(commFull) && /grid grid-cols-2 sm:grid-cols-4 gap-3/.test(commFull.slice(commFull.indexOf('data-quick-comm-choices') - 120, commFull.indexOf('data-quick-comm-choices'))), 'the choices keep their rows of four')
+  assert.ok(/^\[data-quick-collapsible\] \.sns-collapsible-hint, \[data-quick-collapsible\] \.sns-collapsible-head \.sns-text-faint \{ color: var\(--ink-soft\); \}$/m.test(read('src/styles/index.css')), 'the small words on the heading use the softer ink, as the rest of Quick access does')
+  const adminDash = read('src/components/AdminDashboard.jsx')
+  assert.ok(/<Collapsible title="All expenses\/purchases"/.test(adminDash), 'the admin feature it copies is still there')
+  assert.ok(!/<Collapsible/.test(dash.slice(0, dash.indexOf("{quickTab === 'communications' && "))), 'no other part of the portal changed')
   assert.ok(/useState\('jobs'\)/.test(dash), 'it opens on Jobs')
   assert.ok(/<CommunicationBanner items=\{comm\.feed\} actions=\{comm\.actions\}/.test(dash), 'a banner tells a member when a communication arrives')
   assert.ok(/view === 'comms'/.test(dash) && /canWrite=\{false\}/.test(dash), 'a member reads and cannot write')
@@ -615,7 +628,7 @@ await ok('the new screens use no faint ink for words, and they work on the keybo
   assert.ok(!/addEventListener\('keydown'/.test(formSrc), 'with no key handler of its own')
   assert.ok(/const dirty = !done && /.test(formSrc) && /data-cm-leave="true"/.test(formSrc) && /data-cm-keep="true"/.test(formSrc) && /data-cm-discard="true"/.test(formSrc), 'closing a filled-in form asks first')
   assert.ok(/onClick=\{requestClose\} disabled=\{busy\} className="sns-icon-btn"/.test(formSrc) && /onClick=\{requestClose\} disabled=\{busy\} data-cm-cancel="true"/.test(formSrc), 'the cross and Cancel ask')
-  assert.ok(/if \(done\) onClose\(\); else if \(leaving \|\| confirming\) backToForm\(\); else requestClose\(\)/.test(formSrc), 'Escape steps back')
+  assert.ok(/if \(done\) onClose\(\); else if \(leaving \|\| confirming \|\| previewing\) backToForm\(\); else requestClose\(\)/.test(formSrc), 'Escape steps back (from the question, from the preview of a news post, then the window)')
   assert.ok(/role="alertdialog"[^>]*data-cm-confirm|data-cm-confirm="true" role="alertdialog"/.test(formSrc), 'the question before sending is an alert dialog')
   assert.ok(/sns-letter-modal\$\{done \? ' sns-letter-modal-done' : ''\}/.test(formSrc), 'the window shrinks to its words once the paper is sent')
   const ui = code(read('src/components/Communications.jsx'))
@@ -639,6 +652,18 @@ await ok('Excel backup keeps Communications and who opened them, for safekeeping
   assert.deepEqual(Object.keys(sheets).sort(), ['communication_recipients', 'communications'])
   assert.deepEqual([sheets.communications.sheet, sheets.communication_recipients.sheet], ['Communications', 'Communication Reads'])
   assert.ok(sheets.communications.exportOnly && sheets.communication_recipients.exportOnly, 'never put back by a restore')
+})
+
+await ok('the form does not go blank when the kind is changed from news to a letter or memo: the paper is drawn only when it is there (the draft follows the typing a moment late)', () => {
+  const form = read('src/components/CommunicationForm.jsx')
+  // `formal` follows the kind at once; `prepared` follows the deferred draft. For one drawing after the change `formal` is true and `prepared` is null,
+  // and anything that reads prepared.layout then throws and the whole page goes white (found in a real browser in Update 57; the same code was in Update 56)
+  assert.ok(/const draft = useDeferredValue\(\{ kind,/.test(form) && /if \(!isFormal\(draft\.kind\)\) return null/.test(form), 'the premise: the paper is made from the deferred draft and is null for news')
+  const reads = [...form.matchAll(/prepared\.layout/g)].length
+  assert.ok(reads >= 4, `the paper is read in several places (${reads})`)
+  assert.ok(/\{formal && prepared\s*\?\s*<LetterPreview layout=\{prepared\.layout\}/.test(form), 'the picture of the paper only when it is there')
+  assert.ok(/\{formal && prepared && \(\s*<p className=\{`sns-letter-meter/.test(form), 'the line that says how many pages and what size only when it is there')
+  assert.ok(!/\{formal && \(\s*<p className=\{`sns-letter-meter/.test(form), 'never on `formal` alone')
 })
 
 await ok('the test chain runs this file', () => {

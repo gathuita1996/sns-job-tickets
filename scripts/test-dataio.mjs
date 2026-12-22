@@ -50,9 +50,9 @@ const data = {
   // Update 56: a memo sent to two people (one has opened it, the other person has since been deleted) and a piece of news (nobody to read it, so no rows)
   communications: [
     { id: 1, kind: 'memo', title: 'Staff meeting on Friday', body: 'All staff are asked to attend.\n\nPlease be on time.', audience: 'all', department: null, addressee: 'All staff', ref_year: 2026, ref_no: 1, letter_date: '2026-12-22', sign_name: 'Florian Musau', sign_title: 'Managing Director, Swahili Net Solution',
-      issued_by: A, issued_by_name: 'Boss Admin', issued_at: ts, recipient_count: 2, withdrawn_at: null, withdrawn_by: null, withdraw_reason: null },
+      issued_by: A, issued_by_name: 'Boss Admin', issued_at: ts, recipient_count: 2, has_photo: false, withdrawn_at: null, withdrawn_by: null, withdraw_reason: null },
     { id: 2, kind: 'news', title: 'The office is closed on Friday', body: 'The office is closed all day on Friday.', audience: 'all', department: null, addressee: 'All staff', ref_year: null, ref_no: null, letter_date: '2026-12-22', sign_name: null, sign_title: null,
-      issued_by: A, issued_by_name: 'Boss Admin', issued_at: ts, recipient_count: 0, withdrawn_at: ts, withdrawn_by: A, withdraw_reason: 'Posted by mistake' }],
+      issued_by: A, issued_by_name: 'Boss Admin', issued_at: ts, recipient_count: 0, has_photo: true, withdrawn_at: ts, withdrawn_by: A, withdraw_reason: 'Posted by mistake' }],
   communication_recipients: [
     { id: 1, communication_id: 1, member_id: S, member_name: 'Sam Sales Mwangi', viewed_at: ts },
     { id: 2, communication_id: 1, member_id: null, member_name: 'Former Person', viewed_at: null }],
@@ -381,6 +381,12 @@ await ok('communications (Update 56) are in the file for safekeeping with who se
   assert.equal(rw.getRow(3).getCell(rh.indexOf('(info) Staff member')).value, 'Former Person', 'a person who is gone is named from the row itself')
   const about = []; wb2.getWorksheet('About this file').eachRow((row) => about.push(String(row.getCell(1).value || '')))
   assert.ok(about.includes('Communications') && about.includes('Communication reads'))
+  // Update 57: a photo of news is not in the file, only the mark that says the news has one
+  assert.ok(about.includes('News photos'), 'the first sheet says the photos are not included')
+  assert.equal(parsed.rows.communications[1].has_photo, true); assert.equal(parsed.rows.communications[0].has_photo, false)
+  assert.ok(ch.includes('has_photo'), 'the Communications sheet has a has_photo column')
+  assert.ok(!core.TABLES.some((x) => x.table === 'communication_photos'), 'the pictures are not a sheet of the file')
+  assert.ok(!JSON.stringify(parsed.rows).includes('data:image'), 'no picture text is in the file')
 })
 await ok('an absence without notice survives the backup: the flag is in the Leave Requests sheet and goes back in with the row', async () => {
   assert.equal(parsed.rows.leave_requests[2].no_notice, true)

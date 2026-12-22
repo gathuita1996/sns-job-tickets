@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { FormField, ErrorBanner, SuccessBanner } from './shared'
+import JobTitleField, { useJobTitles } from './JobTitleField'
 import { DEPARTMENTS } from '../lib/helpers'
+import { defaultTitleFor, titleProblem } from '../lib/jobTitles'
 import logoIcon from '../assets/logo-icon.png'
 
 export function AuthLayout({ children }) {
@@ -91,10 +93,24 @@ export function SignupView({ onSignup, onSwitch, error }) {
   const [form, setForm] = useState({ fullName: '', username: '', email: '', contact: '', password: '', confirmPassword: '', title: '', accessCode: '', department: '' })
   const [fieldErrors, setFieldErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
+  // Update 57: the job title is required and is chosen from the shared list. Choosing a department puts that department's title in the box
+  // (Sales & Marketing: Sales & Marketing Representative; Technical: Fiber Technician) until the person chooses a title themselves.
+  // The list is read again each time this page opens, so a title somebody added with "Other" is offered to the next person.
+  const { titles, reload: reloadTitles } = useJobTitles()
+  const [titleChosen, setTitleChosen] = useState(false)
+  useEffect(() => { reloadTitles() }, [reloadTitles])
 
   function update(key, value) {
     setForm((f) => ({ ...f, [key]: value }))
     setFieldErrors((fe) => ({ ...fe, [key]: undefined }))
+  }
+  function pickDepartment(department) {
+    setForm((f) => ({ ...f, department, title: titleChosen ? f.title : defaultTitleFor(department) }))
+    setFieldErrors((fe) => ({ ...fe, department: undefined, ...(titleChosen ? {} : { title: undefined }) }))
+  }
+  function pickTitle(title) {
+    setTitleChosen(true)
+    update('title', title)
   }
 
   function validate() {
@@ -109,6 +125,8 @@ export function SignupView({ onSignup, onSwitch, error }) {
     if (!form.password) fe.password = 'Password is required.'
     else if (form.password.length < 6) fe.password = 'At least 6 characters.'
     if (!form.department) fe.department = 'Please select your department.'
+    const titleError = titleProblem(form.title, titles)
+    if (titleError) fe.title = titleError
     if (form.confirmPassword !== form.password) fe.confirmPassword = 'Passwords do not match.'
     if (!form.accessCode.trim()) fe.accessCode = 'Ask your admin for the team access code.'
     setFieldErrors(fe)
@@ -149,15 +167,14 @@ export function SignupView({ onSignup, onSwitch, error }) {
             <input type="password" className="sns-input" value={form.confirmPassword} onChange={(e) => update('confirmPassword', e.target.value)} autoComplete="new-password" />
           </FormField>
         </div>
-        <FormField label="Title (optional)" hint="e.g. Director, Operations Manager — relevant if you end up as an admin.">
-          <input className="sns-input" value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Director" />
-        </FormField>
         <FormField label="Department" error={fieldErrors.department} hint="Which team you're part of — this decides what you'll see in your portal.">
-          <select className={`sns-input${form.department === '' ? ' sns-select-placeholder' : ''}`} value={form.department} onChange={(e) => update('department', e.target.value)}>
+          <select className={`sns-input${form.department === '' ? ' sns-select-placeholder' : ''}`} value={form.department} onChange={(e) => pickDepartment(e.target.value)}>
             <option value="" disabled>select-department</option>
             {DEPARTMENTS.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
           </select>
         </FormField>
+        <JobTitleField id="signup-job-title" value={form.title} onChange={pickTitle} error={fieldErrors.title}
+          hint="Chosen for you from your department; change it if it is not yours. If your title is not on the list, choose Other and type it: it is added for the next person who signs up." />
         <FormField label="Team access code" error={fieldErrors.accessCode} hint="Ask an admin if you don't have this.">
           <input className="sns-input" value={form.accessCode} onChange={(e) => update('accessCode', e.target.value)} placeholder="Enter the code" autoComplete="off" />
         </FormField>

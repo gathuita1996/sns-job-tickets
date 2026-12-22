@@ -30,10 +30,10 @@ export function expiryNote(expiresOn) {
   return date ? `It expires on ${date}.` : ''
 }
 
-// What a customer does when their subscription had run out before they paid (Update 56). It is on every receipt and in every WhatsApp
-// message, worded as an "if": the system only knows the receipts that were sent through it, so it cannot always tell that a customer
-// had lapsed, and anyone whose subscription was still running just ignores it.
-export const RECONNECT_NOTE = 'If your subscription had expired, you may need to switch your router off and on to reconnect.'
+// What a customer does when their subscription had run out before they paid. Update 56 put it on every receipt, worded as an "if";
+// since Update 57 the admin says, when sending the receipt, whether the customer's subscription had expired, and the sentence is on the
+// receipt (the PDF, the WhatsApp text and the automatic message) only when it had, so it can say so plainly.
+export const RECONNECT_NOTE = 'Your previous subscription had expired, so you may need to switch your router off and on to reconnect.'
 
 // Both in one sentence, as sent on WhatsApp: "Your internet subscription is valid for 30 days and expires on 21 Dec 2026."
 export function subscriptionSentence(days = SUBSCRIPTION_DAYS, expiresOn) {

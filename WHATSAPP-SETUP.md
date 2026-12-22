@@ -1,6 +1,6 @@
 # Sending receipts automatically on WhatsApp (Update 49)
 
-With this switched on, **Send receipt** no longer opens WhatsApp for you to press Send. The server sends the receipt to the customer from the business WhatsApp number, **with the PDF attached**, and the app shows whether it was **sent, delivered and read**.
+With this switched on, **Send receipt** no longer opens WhatsApp for you to press Send. The server sends the receipt to the customer from the company's official WhatsApp number (**0119 995 491**), **with the PDF attached**, and the app shows whether it was **sent, delivered and read**.
 
 You do not have to set this up to use update 49. Until you do, the app works as it did in update 48: WhatsApp opens on the customer's number and you press Send there. Nothing breaks, and you can set it up on any day.
 
@@ -10,9 +10,11 @@ You do not have to set this up to use update 49. Until you do, the app works as 
 
 ## Before you start
 
-1. **A phone number for the business WhatsApp.** The customer sees this number as the sender. It must be able to receive an SMS or a voice call once, to prove it is yours.
-   - In the setup used here, a number is either on the WhatsApp / WhatsApp Business **phone app** or on the **API**, not both. (Meta has a "coexistence" option that allows both, but it is offered through approved partner companies, not through the direct setup in this guide.) If you want to keep chatting with customers on your phone, use a **separate number** for receipts.
-   - **This app does not read customers' replies.** If a customer answers the receipt message, the reply goes to Meta's API and nobody sees it in this app. Tell customers where to write to you (your support number, for example) so that questions do not go unanswered.
+1. **The business WhatsApp number: 0119 995 491.** Since Update 57 this is the company's **official WhatsApp number** (it is also the first number on the company letterhead): the number receipts, and every message to customers, are sent from, and the one customers see as the sender. The Set-up check (Step 6) compares the number registered in Meta with it and shows an amber note if they differ. The number must be able to receive an SMS or a voice call once, to prove it is yours.
+   - **What this means in practice, so that nothing comes as a surprise.** In the setup this guide describes, a number is either on the WhatsApp / WhatsApp Business **phone app** or on the **API**, not both. When you register 0119 995 491 for automatic sending, it **moves off the phone app**: the phone will no longer send or receive WhatsApp messages on that number. (Meta has a "coexistence" option that keeps the number on the Business app **and** on the API, and it is offered in Kenya, but only through an approved partner company that sets it up for you; it is not part of the direct setup in this guide.)
+   - **If 0119 995 491 must stay in everyday use on a phone** (for example staff chat to customers on it), do not register it for automatic sending yet. Keep sending receipts by hand: **Send receipt** opens WhatsApp with the message ready, and the receipt is sent from whichever WhatsApp the person is signed in to, so use the phone or the WhatsApp Web / Desktop that is signed in with **0119 995 491**. The Send receipt screen reminds the admin of this. Nothing breaks either way.
+   - **This app does not read customers' replies** when the number is on the API. If a customer answers a receipt message, the reply goes to Meta's API and nobody sees it in this app. Tell customers where else to write to you (the second number on the letterhead, 0710 995 041, for example) so that questions do not go unanswered.
+   - **Messages to customers other than receipts** (reminders, announcements) are not part of this update. On the API, a business may only start a conversation with a message that Meta has approved in advance (the receipt is one; each new kind needs its own template) and only with customers who agreed to receive it. The app does not send them; they would be a later update.
 2. **A Meta (Facebook) account** that can be the admin of a Meta Business portfolio (business.facebook.com).
 3. **The site must be deployed from GitHub** (README, Part 3, Option A). The WhatsApp part runs as two Netlify Functions, which Netlify builds for you. A drag-and-drop of the `dist` folder (Option B) has no functions, so automatic sending would show as "not available here".
 4. **`supabase/update-49-migration.sql` has been run** in the Supabase SQL editor (it creates the message log) and update 49 has been deployed.
@@ -25,7 +27,7 @@ Meta changes the look and the names of its screens from time to time. The names 
 
 1. Go to **developers.facebook.com**, log in, **My Apps → Create app**. Choose the use case **Connect with customers through WhatsApp** and link your **Meta Business portfolio** (create one if you have none).
 2. Open the app, then **WhatsApp → API Setup**. Meta gives you a test number and a temporary token that lasts 24 hours. **You will not use either.**
-3. Under **Add phone number**, add the business number and verify it with the SMS or voice code. Choose a **display name** (for example *Swahili Net Solution*); Meta checks it, and it can take a day.
+3. Under **Add phone number**, add the business number (**0119 995 491**, the company's official WhatsApp number) and verify it with the SMS or voice code. Choose a **display name** (for example *Swahili Net Solution*); Meta checks it, and it can take a day.
 4. With your number selected on the API Setup page, write down:
    - the **Phone number ID** (a long number, not the phone number itself), and
    - the **WhatsApp Business Account ID**.
@@ -84,13 +86,13 @@ Thank you.
 | `{{3}}` | the M-Pesa code | `UKL41383DB` |
 | `{{4}}` | the date and time of the payment | `21 Nov 2026 at 05:50 PM` |
 | `{{5}}` | the invoice number | `SNS/26/1008` |
-| `{{6}}` | the date the subscription expires, then the sentence about reconnecting the router | `21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect` |
+| `{{6}}` | the date the subscription expires (and, when the admin ticked that the customer's subscription had expired, the sentence about reconnecting the router) | `21 Dec 2026. Your previous subscription had expired, so you may need to switch your router off and on to reconnect` |
 
 Submit it. Meta usually approves a plain receipt like this within minutes; it can take up to a day. The status shows in WhatsApp Manager, and in the app's Set-up check (Step 6).
 
 - **If Meta files it as Marketing** instead of Utility, edit it and resubmit. Marketing messages cost more and have stricter limits. Do not add offers or promotional lines to the wording.
 - The words are fixed. To change them later, the template in Meta **and** the app (`src/lib/whatsappTemplate.js`) must change together. Meta limits how often an approved template can be edited, so decide the wording before you submit.
-- **Update 56 (the line about switching the router off and on).** Every receipt now says, in its NOTE, "If your subscription had expired, you may need to switch your router off and on to reconnect." On WhatsApp that sentence goes out inside blank `{{6}}`, right after the date; the template's own full stop at the end of the paragraph completes it. So **a template that Meta has already approved does not need to be changed or approved again.** Only when you create the template for the first time, use the longer sample for `{{6}}` shown above, so Meta sees what the blank will really hold. (If you would rather have the sentence in the fixed wording of the template, add it after `{{6}}.` in Meta **and** in `src/lib/whatsappTemplate.js` together, and let Meta approve the new version first.)
+- **Update 56 and 57 (the line about switching the router off and on).** When sending a receipt, the admin ticks **The subscription had expired** if the customer's subscription had run out before they paid. Only then does the receipt say, in its NOTE, "Your previous subscription had expired, so you may need to switch your router off and on to reconnect." (Update 56 put a conditional version on every receipt; Update 57 makes it the admin's choice.) On WhatsApp that sentence goes out inside blank `{{6}}`, right after the date; the template's own full stop at the end of the paragraph completes it. Without the tick, `{{6}}` holds just the date. So **a template that Meta has already approved does not need to be changed or approved again.** Only when you create the template for the first time, use the longer sample for `{{6}}` shown above, so Meta sees what the blank will really hold. (If you would rather have the sentence in the fixed wording of the template, add it after `{{6}}.` in Meta **and** in `src/lib/whatsappTemplate.js` together, and let Meta approve the new version first.)
 - The template says "valid for 30 days". The app only sends it when the receipt is for 30 days (which is every receipt the app makes today). For any other length the app refuses to send automatically and offers to open WhatsApp instead.
 
 ---
@@ -135,7 +137,7 @@ This is what lets the app show **Delivered** and **Read**. Receipts are sent wit
    - **Settings in Netlify**: which of the settings above are missing.
    - **Settings for delivery updates**: the app secret and verify token (amber if missing: receipts still go out).
    - **Message log in the database**: the migration has been run.
-   - **WhatsApp number**: Meta knows the number, its name and its quality rating.
+   - **WhatsApp number**: Meta knows the number, its name and its quality rating. It is green for the official number, **0119 995 491**, and amber (receipts still go out) when the Phone number ID you filled in belongs to a different number.
    - **Message template**: approved, waiting, rejected or not found.
 3. When it is green, add a customer with **your own number** (or use an existing one) and send yourself a receipt. Check that the PDF arrives, that the words are right, and that the ticks go from **Sent** to **Delivered** and **Read** in the customer's list of receipts.
 

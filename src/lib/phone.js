@@ -28,3 +28,10 @@ export function formatWhatsappNumber(digits) {
   if (/^254\d{9}$/.test(d)) return `+254 ${d.slice(3, 6)} ${d.slice(6, 9)} ${d.slice(9)}`
   return d ? `+${d}` : ''
 }
+
+// The company's OFFICIAL WhatsApp number (Update 57): the number receipts, and every message to customers, are sent from. It is also the first of the two
+// numbers on the company letterhead. `local` is how it is written for people; `digits` is what WhatsApp wants (a link to a customer opens in whichever
+// WhatsApp the person is signed in to; the automatic sending uses the number that is registered with Meta, and the setup check compares the two).
+export const OFFICIAL_WHATSAPP = Object.freeze({ local: '0119 995 491', digits: '254119995491' })
+// Is this the official number, however it is written ("0119 995 491", "+254 119 995491", "254119995491")?
+export const isOfficialWhatsapp = (number) => whatsappNumber(number) === OFFICIAL_WHATSAPP.digits

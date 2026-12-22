@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { RECEIPT_TEMPLATE, blankNumbers, cleanParam, expiryBlank, renderTemplate, templateParams, templatePayload } from '../src/lib/whatsappTemplate.js'
 import { RECONNECT_NOTE } from '../src/lib/receiptText.js'
+import { OFFICIAL_WHATSAPP, isOfficialWhatsapp, whatsappNumber } from '../src/lib/phone.js'
+import { COMPANY } from '../src/lib/codeOfConduct.js'
 import { explainWhatsappError } from '../src/lib/whatsappErrors.js'
 import { makeReceiptPdf, receiptModel } from '../src/lib/receipts.js'
 import { DEFAULT_API_VERSION, readConfig } from '../netlify/lib/config.mjs'
@@ -49,6 +51,7 @@ function makeWorld(opts = {}) {
     begin: opts.begin || 'ok',                  // 'ok' | 'busy' | 'rate' | 'error'
     finishFails: Boolean(opts.finishFails),
     dbMissing: Boolean(opts.dbMissing),
+    noTickColumn: Boolean(opts.noTickColumn),     // a database where update 57 has not been run: customer_receipts has no account_expired column
     graph: { upload: null, send: null, number: null, templates: null, ...(opts.graph || {}) },
     statusAnswers: [...(opts.statusAnswers || [])],
     calls: [], logs: [], uploads: [], sends: [], rpc: [], errors: [],
@@ -79,7 +82,7 @@ function makeWorld(opts = {}) {
         const sent = JSON.parse(init.body); w.sends.push(sent)
         return w.graph.send ? w.graph.send(w, sent) : jsonResponse({ messaging_product: 'whatsapp', contacts: [{ input: sent.to, wa_id: sent.to }], messages: [{ id: 'wamid.HBgM-TEST-1' }] })
       }
-      if (id === ENV.WHATSAPP_PHONE_NUMBER_ID && !tail && method === 'GET') return w.graph.number ? w.graph.number(w) : jsonResponse({ display_phone_number: '+254 700 111 222', verified_name: 'Swahili Net Solution', quality_rating: 'GREEN', id })
+      if (id === ENV.WHATSAPP_PHONE_NUMBER_ID && !tail && method === 'GET') return w.graph.number ? w.graph.number(w) : jsonResponse({ display_phone_number: '+254 119 995 491', verified_name: 'Swahili Net Solution', quality_rating: 'GREEN', id })
       if (id === ENV.WHATSAPP_BUSINESS_ACCOUNT_ID && tail === 'message_templates' && method === 'GET') {
         return w.graph.templates ? w.graph.templates(w, u) : jsonResponse({ data: [{ name: 'sns_payment_receipt', status: 'APPROVED', language: 'en', category: 'UTILITY', id: 't1' }] })
       }
@@ -120,7 +123,9 @@ function makeWorld(opts = {}) {
       if (p === '/rest/v1/customer_receipts') {
         const user = w.users[bearer]
         const id = Number(/^eq\.(\d+)$/.exec(u.searchParams.get('id') || '')?.[1])
-        return jsonResponse(user && user.admin && w.receipt && w.receipt.id === id ? [w.receipt] : [])
+        if (w.noTickColumn && /account_expired/.test(u.searchParams.get('select') || '')) return jsonResponse({ code: '42703', details: null, hint: null, message: 'column customer_receipts.account_expired does not exist' }, 400)
+        const { account_expired: _tick, ...withoutTick } = w.receipt || {}
+        return jsonResponse(user && user.admin && w.receipt && w.receipt.id === id ? [w.noTickColumn ? withoutTick : w.receipt] : [])
       }
       if (p === '/rest/v1/customers') return jsonResponse(w.users[bearer] && w.customer && Number(/^eq\.(\d+)$/.exec(u.searchParams.get('id') || '')?.[1]) === 1 ? [w.customer] : [])
       if (p === '/rest/v1/receipt_messages') {
@@ -170,12 +175,18 @@ await ok('the receipt template: a UTILITY template with the PDF in the header an
 
 await ok('the six blanks are filled with the receipt\'s facts, and the sentence reads right', () => {
   const p = templateParams({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2026-12-21' })
-  assert.deepEqual(p, ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect'])
+  assert.deepEqual(p, ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026'], 'an ordinary receipt: just the date, no word about the router (Update 57)')
   assert.equal(renderTemplate(p), [
     'Hello Amina, thank you for your payment of Ksh 2,000.00 (M-Pesa ref UKL41383DB), received on 21 Nov 2026 at 05:50 PM.', '',
-    'Your receipt, invoice no. SNS/26/1008, is attached. Your internet subscription is valid for 30 days and expires on 21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect.', '', 'Thank you.',
+    'Your receipt, invoice no. SNS/26/1008, is attached. Your internet subscription is valid for 30 days and expires on 21 Dec 2026.', '', 'Thank you.',
   ].join('\n'))
-  assert.equal(renderTemplate(p, RECEIPT_TEMPLATE.body), renderTemplate(p))
+  const e = templateParams({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2026-12-21', expired: true })
+  assert.deepEqual(e, ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. Your previous subscription had expired, so you may need to switch your router off and on to reconnect'], 'the subscription had expired: the sentence follows the date')
+  assert.equal(renderTemplate(e), [
+    'Hello Amina, thank you for your payment of Ksh 2,000.00 (M-Pesa ref UKL41383DB), received on 21 Nov 2026 at 05:50 PM.', '',
+    'Your receipt, invoice no. SNS/26/1008, is attached. Your internet subscription is valid for 30 days and expires on 21 Dec 2026. Your previous subscription had expired, so you may need to switch your router off and on to reconnect.', '', 'Thank you.',
+  ].join('\n'))
+  assert.equal(renderTemplate(p, RECEIPT_TEMPLATE.body), renderTemplate(p)); assert.equal(renderTemplate(e, RECEIPT_TEMPLATE.body), renderTemplate(e))
   assert.equal(renderTemplate(['x'], 'a {{1}} b {{2}}'), 'a x b {{2}}')
   // the sample values Meta is shown are the same shape as real ones
   assert.equal(renderTemplate(RECEIPT_TEMPLATE.samples).includes('{{'), false)
@@ -183,19 +194,23 @@ await ok('the six blanks are filled with the receipt\'s facts, and the sentence 
   assert.equal(templateParams({ firstName: 'Zuri', amount: 1, code: 'X', paidAt: '2026-12-31T21:30:00Z', receiptNo: '1', expiresOn: '2027-01-30' })[3], '1 Jan 2027 at 12:30 AM')
 })
 
-await ok('the reconnect sentence rides inside the last blank, after the date, so the template Meta approved does not change (Update 56)', () => {
-  assert.equal(expiryBlank('2026-12-21'), '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect')
-  assert.equal(`${expiryBlank('2026-12-21')}.`.slice(-RECONNECT_NOTE.length), RECONNECT_NOTE, 'with the template\'s own full stop it is the same sentence as on the receipt')
+await ok('the reconnect sentence rides inside the last blank, after the date, only when the admin said the subscription had expired, so the template Meta approved does not change (Update 56, 57)', () => {
+  assert.equal(expiryBlank('2026-12-21', true), '21 Dec 2026. Your previous subscription had expired, so you may need to switch your router off and on to reconnect')
+  assert.equal(`${expiryBlank('2026-12-21', true)}.`.slice(-RECONNECT_NOTE.length), RECONNECT_NOTE, 'with the template\'s own full stop it is the same sentence as on the receipt')
+  assert.equal(expiryBlank('2026-12-21'), '21 Dec 2026'); assert.equal(expiryBlank('2026-12-21', false), '21 Dec 2026')
+  for (const notTrue of [undefined, null, 0, 1, 'yes', 'true']) assert.equal(expiryBlank('2026-12-21', notTrue), '21 Dec 2026', String(notTrue))
+  assert.equal(expiryBlank('', true), ''); assert.equal(expiryBlank(null, true), ''); assert.equal(expiryBlank('2026-02-30', true), '')
   assert.equal(expiryBlank(''), ''); assert.equal(expiryBlank(null), ''); assert.equal(expiryBlank('2026-02-30'), '')
   // no date: the blank falls back to a dash, as before, and does not carry a sentence without a date in front of it
   assert.equal(templateParams({ firstName: 'A', amount: 1, code: 'X', paidAt: PAID, receiptNo: '1', expiresOn: '' })[5], '-')
-  const p = templateParams({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2027-01-05' })
-  assert.equal(p[5], '5 Jan 2027. If your subscription had expired, you may need to switch your router off and on to reconnect')
+  assert.equal(templateParams({ firstName: 'A', amount: 1, code: 'X', paidAt: PAID, receiptNo: '1', expiresOn: '', expired: true })[5], '-')
+  const p = templateParams({ firstName: 'Amina', amount: 2000, code: 'UKL41383DB', paidAt: PAID, receiptNo: 'SNS/26/1008', expiresOn: '2027-01-05', expired: true })
+  assert.equal(p[5], '5 Jan 2027. Your previous subscription had expired, so you may need to switch your router off and on to reconnect')
   assert.ok(p[5].length < 200 && !/[\n\t\r]/.test(p[5]) && !/ {2}/.test(p[5]) && !/\.$/.test(p[5]), 'whole, one line, and ready for the template\'s own full stop')
   // the template body itself is the one that was approved: still ends the sentence with a full stop right after the blank
   assert.ok(/expires on \{\{6\}\}\.\n/.test(RECEIPT_TEMPLATE.body))
   // what Meta is shown as the sample is what will really go in
-  assert.equal(RECEIPT_TEMPLATE.samples[5], expiryBlank('2026-12-21'))
+  assert.equal(RECEIPT_TEMPLATE.samples[5], expiryBlank('2026-12-21', true))
 })
 
 await ok('a value that goes into a blank never has a line break, a tab, a run of spaces, or nothing at all (WhatsApp refuses those)', () => {
@@ -358,8 +373,33 @@ await ok('sending: the right steps in the right order, with exactly the right th
   assert.equal(w.calls.find((c) => c.path.endsWith('/media')).headers['content-type'], undefined, 'the form\'s own boundary must not be overridden')
   // the token goes in the header, never in the address
   for (const c of graphCalls(w)) { assert.equal(c.headers.authorization, 'Bearer EAAG-token-SECRET'); assert.ok(!c.search.includes('SECRET')) }
-  assert.deepEqual(w.sends, [templatePayload({ to: '254712345678', mediaId: 'MEDIA-777', receiptNo: 'SNS/26/1008', params: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect'] })])
+  assert.deepEqual(w.sends, [templatePayload({ to: '254712345678', mediaId: 'MEDIA-777', receiptNo: 'SNS/26/1008', params: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026'] })])      // an ordinary receipt: no word about the router (Update 57)
   assert.equal(w.errors.length, 0)
+})
+
+await ok('a receipt the admin marked "the subscription had expired" goes out with the router sentence after the date, in the same blank (Update 57)', async () => {
+  const w = makeWorld({ receipt: { ...RECEIPT, account_expired: true } })
+  const r = await send(w)
+  assert.equal(r.status, 200)
+  assert.deepEqual(w.sends, [templatePayload({ to: '254712345678', mediaId: 'MEDIA-777', receiptNo: 'SNS/26/1008', params: ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. Your previous subscription had expired, so you may need to switch your router off and on to reconnect'] })])
+  // the tick is read with the receipt, as the signed-in admin
+  const read = w.calls.find((c) => /customer_receipts/.test(c.path))
+  assert.match(decodeURIComponent(read.search), /account_expired/)
+  // anything that is not a real true does not add the sentence
+  for (const odd of [false, null, 'true', 1]) { const x = makeWorld({ receipt: { ...RECEIPT, account_expired: odd } }); await send(x); assert.equal(x.sends[0].template.components[1].parameters[5].text, '21 Dec 2026', String(odd)) }
+})
+
+await ok('before update 57 is run in the database the receipt is still read, without the tick, and goes out as an ordinary receipt (Update 57)', async () => {
+  const w = makeWorld({ noTickColumn: true })
+  const r = await send(w)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const reads = w.calls.filter((c) => /customer_receipts/.test(c.path))
+  assert.equal(reads.length, 2, 'asked once with the tick, once without')
+  assert.match(decodeURIComponent(reads[0].search), /account_expired/); assert.doesNotMatch(decodeURIComponent(reads[1].search), /account_expired/)
+  assert.equal(w.sends[0].template.components[1].parameters[5].text, '21 Dec 2026', 'no word about the router')
+  // any other trouble with the read is still a failure, and is not retried
+  const x = makeWorld({ receipt: null }); const rx = await send(x)
+  assert.equal(x.calls.filter((c) => /customer_receipts/.test(c.path)).length, 1); assert.equal(rx.status, 404)
 })
 
 await ok('the customer\'s number as it is now is used; the receipt\'s own copy only when the customer is gone; a number typed on the screen wins', async () => {
@@ -590,10 +630,44 @@ await ok('the check: everything in order says ready, and says what it found', as
   const w = makeWorld(); const r = await check(w)
   assert.equal(r.ok, true); assert.equal(r.ready, true); assert.deepEqual(r.checks.map((c) => c.id), ['settings', 'webhook_settings', 'database', 'number', 'template'])
   assert.ok(r.checks.every((c) => c.state === 'ok'), JSON.stringify(r.checks))
-  assert.equal(stateOf(r, 'number').detail, '+254 700 111 222 · Swahili Net Solution · quality green')
+  assert.equal(stateOf(r, 'number').detail, '+254 119 995 491 · Swahili Net Solution · quality green (the official number)')
   assert.match(stateOf(r, 'template').detail, /"sns_payment_receipt" \(en\) is approved/)
   noSecrets(r)
   assert.equal(w.sends.length + w.uploads.length, 0, 'checking sends nothing')
+})
+
+await ok('the official WhatsApp number is 0119 995 491 (Update 57): it is the company\'s first number, however it is written it is recognised, and a setup on another number is flagged amber, never red', async () => {
+  assert.deepEqual({ ...OFFICIAL_WHATSAPP }, { local: '0119 995 491', digits: '254119995491' })
+  assert.ok(Object.isFrozen(OFFICIAL_WHATSAPP))
+  assert.equal(OFFICIAL_WHATSAPP.local, COMPANY.phones[0], 'the first number on the letterhead')
+  assert.ok(COMPANY.footerLine.includes(`${OFFICIAL_WHATSAPP.local} (Call / WhatsApp)`), 'and the number in the footer of every letter and of the Code of Conduct, marked as the one to call or message on WhatsApp')
+  assert.equal(whatsappNumber(OFFICIAL_WHATSAPP.local), OFFICIAL_WHATSAPP.digits, 'WhatsApp wants it as 254119995491')
+  for (const same of ['0119995491', '0119 995 491', '+254 119 995 491', '+254 119 995491', '254119995491', '(0119) 995-491', '119995491']) assert.equal(isOfficialWhatsapp(same), true, same)
+  for (const other of ['0710 995 041', '+254 700 111 222', '0119 995 492', '254119995490', '', null, undefined, '+1 555 025 0100']) assert.equal(isOfficialWhatsapp(other), false, String(other))
+  // the check: the official number is green and says so; a different number is amber with both numbers named; receipts can still go out
+  let r = await check(makeWorld())
+  assert.equal(stateOf(r, 'number').state, 'ok'); assert.match(stateOf(r, 'number').detail, /\+254 119 995 491.*\(the official number\)/)
+  const other = (display) => makeWorld({ graph: { number: () => jsonResponse({ display_phone_number: display, verified_name: 'Swahili Net Solution', quality_rating: 'GREEN', id: 'x' }) } })
+  r = await check(other('+254 700 111 222'))
+  assert.equal(stateOf(r, 'number').state, 'warn'); assert.equal(r.ready, true, 'amber does not stop receipts going out')
+  assert.match(stateOf(r, 'number').detail, /\+254 700 111 222.*not the company's official WhatsApp number \(0119 995 491\)/)
+  assert.match(stateOf(r, 'number').detail, /register 0119 995 491 in Meta/)
+  noSecrets(r)
+  // a number Meta does not name is not judged
+  r = await check(makeWorld({ graph: { number: () => jsonResponse({ verified_name: 'Swahili Net Solution', id: 'x' }) } }))
+  assert.equal(stateOf(r, 'number').state, 'ok'); assert.equal(stateOf(r, 'number').detail, 'Swahili Net Solution')
+  // the screens say it
+  const setup = read('src/components/WhatsappSetup.jsx')
+  assert.ok(/import \{ OFFICIAL_WHATSAPP \} from '\.\.\/lib\/phone'/.test(setup) && /data-official-whatsapp="true"/.test(setup) && /\{OFFICIAL_WHATSAPP\.local\}/.test(setup), 'the setup screen names the number')
+  const send = read('src/components/SendReceipt.jsx')
+  assert.ok(send.includes("It is sent from the company's official WhatsApp number, ${OFFICIAL_WHATSAPP.local}, with the receipt attached as a PDF."), 'automatic: from the official number')
+  assert.ok(send.includes("Send it from the company's official WhatsApp number, ${OFFICIAL_WHATSAPP.local}: the WhatsApp that opens should be the one signed in with that number."), 'by hand: from the official number')
+  // the guide is honest about what registering the number means
+  const guide = read('WHATSAPP-SETUP.md')
+  assert.match(guide, /\*\*The business WhatsApp number: 0119 995 491\.\*\*/)
+  assert.match(guide, /moves off the phone app/); assert.match(guide, /coexistence/); assert.match(guide, /approved partner/)
+  assert.match(guide, /does not read customers' replies/); assert.match(guide, /0710 995 041/)
+  assert.ok(!/use a \*\*separate number\*\* for receipts/.test(guide), 'the old advice (a separate number) is gone')
 })
 
 await ok('the check: each thing that can be wrong is named, in words', async () => {
@@ -780,8 +854,8 @@ await ok('the server asks the database for exactly the functions and fields that
   // the statuses the server passes on are the ones the database accepts
   assert.match(mig, /p_status not in \('sent', 'delivered', 'read', 'failed'\)/)
   // the columns the server reads from the receipt exist
-  const rec = read('supabase/update-48-migration.sql') + mig
-  for (const col of ['customer_id', 'customer_name', 'customer_contact', 'receipt_no', 'mpesa_code', 'amount', 'paid_at', 'expires_on', 'days_covered']) assert.match(rec, new RegExp(`\\b${col}\\b`), col)
+  const rec = read('supabase/update-48-migration.sql') + mig + read('supabase/update-57-migration.sql')
+  for (const col of ['customer_id', 'customer_name', 'customer_contact', 'receipt_no', 'mpesa_code', 'amount', 'paid_at', 'expires_on', 'days_covered', 'account_expired']) assert.match(rec, new RegExp(`\\b${col}\\b`), col)
   assert.match(read('supabase/job-card-rebuild.sql'), /create table if not exists public\.receipt_messages/)
 })
 

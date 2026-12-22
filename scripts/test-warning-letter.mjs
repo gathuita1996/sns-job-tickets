@@ -18,7 +18,7 @@ import {
   addDays, addMonthsClamped, composeLetter, fieldName, firstNameOf, formatRef, isPrintable, jobTitleChoice, joinWith, letterErrorMessage, listedJobTitle, lettersOf, longDate, nextLevel,
   normalizeContent, requiredFields, standingFor, startingDraft, tidy, unopenedLetters, validateLetter, validUntil, warningLevel,
 } from '../src/lib/warningLetter.js'
-import { BIGGEST, MARGIN, MAX_PAGES, PAGE, SMALLEST, describeLayout, fitDocument, layoutDocument } from '../src/lib/letterLayout.js'
+import { BIGGEST, MARGIN, MAX_PAGES, PAGE, SMALLEST, WARNING_LETTER_MAX_PAGES, describeLayout, fitDocument, layoutDocument } from '../src/lib/letterLayout.js'
 import { CONTENT_W, FRAME, furniture } from '../src/lib/letterhead.js'
 import { buildLetterFile, prepareLetter } from '../src/lib/letterFile.js'
 import { mapWarningLetter, warningLetterToDbFields } from '../src/lib/mappers.js'
@@ -571,10 +571,11 @@ await ok('the form starts on the title of the profile: written the list\'s way w
   assert.equal(titleFor(''), '')
 })
 
-await ok('the form: a drop-down of the four titles and Other, and the box for the title appears for Other; the letter gets one job title either way', () => {
+await ok('the form: a drop-down of the shared list of job titles (the four to start with) and Other, and the box for the title appears for Other; the letter gets one job title either way', () => {
   const form = read('src/components/WarningLetterForm.jsx')
   assert.ok(/<select[\s\S]{0,400}?data-wl-job-title="true"/.test(form), 'a drop-down')
-  assert.ok(/JOB_TITLES\.map\(\(t\) => <option key=\{t\} value=\{t\}>\{t\}<\/option>\)/.test(form), 'one option for each listed title, in the list\'s order')
+  assert.ok(/const \{ titles \} = useJobTitles\(\)/.test(form), 'the list is the shared one (Update 57)')
+  assert.ok(/titles\.map\(\(t\) => <option key=\{t\} value=\{t\}>\{t\}<\/option>\)/.test(form), 'one option for each listed title, in the list\'s order')
   assert.ok(/<option value=\{JOB_TITLE_OTHER\}>Other \(type the job title\)<\/option>/.test(form), 'then Other')
   assert.ok(/data-wl-job-title-other="true"/.test(form), 'the box for the title')
   assert.ok(/set\('job_title', choice === '' \? '' : choice === JOB_TITLE_OTHER \? otherTitle\.current : choice\)/.test(form), 'the letter gets the chosen title, or the typed one for Other')
@@ -593,14 +594,14 @@ const furnitureOf = (lay, page) => new Set(furniture(page.number, lay.pageCount)
 // what the letter itself puts on a page: everything drawn that is not the letterhead (the pictures, the rules and the contact details of every page)
 const wordsOf = (lay, page) => { const head = furnitureOf(lay, page); return page.items.filter((i) => !head.has(JSON.stringify(i))) }
 const texts = (items) => items.filter((i) => i.kind === 'text')
-const fitLetter = (letter) => fitDocument(composeLetter(letter))
+const fitLetter = (letter) => fitDocument(composeLetter(letter), { maxPages: WARNING_LETTER_MAX_PAGES })      // Update 57: a warning letter is at most two pages
 const ordinary = (max) => ('Network ').repeat(Math.ceil(max / 8)).slice(0, max).trim()
 
-await ok('no page limit: every kind of letter, filled in normally, is set at the largest text (12 points) on the fewest pages the words can take', () => {
+await ok('every kind of letter, filled in normally, is set at the largest text (12 points) on the fewest pages the words can take, and never on more than two', () => {
   let longest = 0
   for (const [level, nature] of ALL) {
     const model = composeLetter(checked(letterOf(level, nature)))
-    const lay = fitDocument(model)
+    const lay = fitDocument(model, { maxPages: WARNING_LETTER_MAX_PAGES })
     assert.ok(lay.fits, `${level} ${nature}`)
     assert.ok(lay.size >= SMALLEST && lay.size <= BIGGEST, `${level} ${nature}: ${lay.size} pt`)
     assert.equal(lay.pageCount, lay.fewest, `${level} ${nature}: no more pages than the smallest text would need`)
@@ -612,7 +613,9 @@ await ok('no page limit: every kind of letter, filled in normally, is set at the
     longest = Math.max(longest, lay.pageCount)
   }
   assert.ok(longest >= 2, 'a full warning letter takes more than one page, and that is allowed')
-  assert.ok(longest <= MAX_PAGES)
+  assert.ok(longest <= WARNING_LETTER_MAX_PAGES, 'but never more than the two pages a warning letter may have (Update 57)')
+  assert.equal(WARNING_LETTER_MAX_PAGES, 2)
+  assert.equal(MAX_PAGES, 6, 'the other papers (Communications) keep their six')
 })
 
 await ok('every word of a letter is one size, from 12 points down to 10 and never outside; nothing is past the side margins or out of the part of the page between the header and the footer', () => {
@@ -626,7 +629,7 @@ await ok('every word of a letter is one size, from 12 points down to 10 and neve
   for (const [name, fillWith] of Object.entries(fills)) for (const [level, nature] of ALL) {
     const lay = fitLetter(worst(fillWith, level, nature))
     const label = `${name} ${level} ${nature}`
-    assert.equal(lay.fits, lay.fewest <= MAX_PAGES, `${label}: fits exactly when it needs no more than ${MAX_PAGES} pages at the smallest text`)
+    assert.equal(lay.fits, lay.fewest <= WARNING_LETTER_MAX_PAGES, `${label}: fits exactly when it needs no more than ${WARNING_LETTER_MAX_PAGES} pages at the smallest text`)
     assert.ok(lay.size >= SMALLEST && lay.size <= BIGGEST, `${label}: ${lay.size} pt`)
     for (const page of lay.pages) {
       const frame = page.number === 1 ? FRAME.first : FRAME.next
@@ -678,6 +681,50 @@ await ok('a paper that would need more than the most pages even at the smallest 
   assert.equal(outside.fewest, layoutDocument(paperOf(lastFit + 1), SMALLEST).pageCount, 'it is judged by the pages it needs at the smallest text')
   assert.ok(outside.fewest > MAX_PAGES)
   assert.equal(outside.pageCount, outside.fewest, 'and it is shown on the fewest pages')
+})
+
+await ok('a warning letter is two pages at the most (Update 57): one that would need three even at the smallest text is refused, one that just fits is accepted, and the other papers keep their six', () => {
+  const twoPages = (model) => layoutDocument(model, SMALLEST, WARNING_LETTER_MAX_PAGES)
+  let lastFit = 0
+  for (let n = 10; n < 400; n += 1) { if (twoPages(paperOf(n)).fits) lastFit = n; else break }
+  assert.ok(lastFit > 40 && lastFit < 200, `${lastFit} lines are the most that go on two pages`)
+  const inside = fitDocument(paperOf(lastFit), { maxPages: WARNING_LETTER_MAX_PAGES })
+  assert.equal(inside.fits, true)
+  assert.equal(inside.pageCount, 2)
+  assert.equal(inside.maxPages, 2)
+  assert.ok(inside.size >= SMALLEST && inside.size <= BIGGEST)
+  const outside = fitDocument(paperOf(lastFit + 1), { maxPages: WARNING_LETTER_MAX_PAGES })
+  assert.equal(outside.fits, false, 'one line more and it is refused')
+  assert.equal(outside.fewest, 3, 'it is judged by the pages it needs at the smallest text')
+  assert.equal(outside.pageCount, 3, 'and it is shown on the fewest pages')
+  // the same paper as a Communication (six pages) is accepted
+  const asCommunication = fitDocument(paperOf(lastFit + 1))
+  assert.equal(asCommunication.fits, true, 'the other papers keep their six pages')
+  assert.equal(asCommunication.maxPages, MAX_PAGES)
+  assert.equal(asCommunication.pageCount, 3)
+  // the letter and the Communication are prepared with their own limits
+  const file = read('src/lib/letterFile.js')
+  assert.ok(/export function prepareLetter\(letter, options\) \{\s*return prepareDocument\(composeLetter\(letter, options\), \{ maxPages: WARNING_LETTER_MAX_PAGES \}\)/.test(file), 'a letter is prepared for two pages')
+  assert.ok(/export function prepareCommunication\(comm, options\) \{\s*return prepareDocument\(composeCommunication\(comm, options\)\)/.test(file), 'a Communication is prepared for the usual six')
+  // a real letter: filled to the brim, it is refused when it needs three pages at 10 points, and a normal one is accepted
+  let refused = 0, accepted = 0
+  for (const [level, nature] of ALL) {
+    const brim = checked(letterOf(level, nature, {}, Object.fromEntries(Object.entries(LIMITS).map(([k, max]) => [k, ordinary(max)]))))
+    const lay = prepareLetter(brim).layout
+    assert.equal(lay.fits, layoutDocument(composeLetter(brim), SMALLEST).pageCount <= WARNING_LETTER_MAX_PAGES, `${level} ${nature}`)
+    if (lay.fits) accepted += 1; else refused += 1
+    assert.equal(prepareLetter(checked(letterOf(level, nature))).layout.fits, true, `${level} ${nature}: an ordinary letter is accepted`)
+  }
+  assert.ok(accepted + refused === ALL.length)
+  // the form says it in its words, from the same number
+  const form = read('src/components/WarningLetterForm.jsx')
+  assert.ok(form.includes('the most is ${WARNING_LETTER_MAX_PAGES}. Shorten the longest entries.'), 'the message when Send is pressed')
+  assert.ok(form.includes('the most is {WARNING_LETTER_MAX_PAGES}. Shorten the longest entries.'), 'the note beside the preview')
+  assert.ok(!/the most is 6|MAX_PAGES\b(?!_)/.test(form.replace(/WARNING_LETTER_MAX_PAGES/g, '')), 'the form never uses the six-page limit')
+  // nothing refuses a letter that was issued before this update on its page count: the PDF of an old, longer letter is still made
+  const old = checked(letterOf(3, 'performance', {}, Object.fromEntries(Object.entries(LIMITS).map(([k, max]) => [k, ordinary(max)]))))
+  const built = buildLetterFile(old)
+  assert.ok(built.bytes.length > 1000 && built.pageCount >= 1, 'the file is built whatever its page count')
 })
 
 await ok('the page has the new letterhead: the logo, the contact details and two rules on the first page, the name and "Page 2 of 3" on the next, and the faint logo behind every page, drawn first', () => {
@@ -952,14 +999,17 @@ await ok('the SQL: only the Director issues, nobody edits or deletes, a member o
   assert.ok(/revoke all on public\.warning_letter_counters from anon, authenticated/.test(migration), 'the number counter is out of reach')
 })
 
-await ok('the rebuild script (for a new project) holds the Update 55 migration and then the Update 56 migration, byte for byte, and schema.sql is the same file', () => {
+await ok('the rebuild script (for a new project) holds the Update 55 migration, then the Update 56 one and then the Update 57 one, byte for byte, and schema.sql is the same file', () => {
   const full55 = read('supabase/update-55-migration.sql')
   const full56 = read('supabase/update-56-migration.sql')
+  const full57 = read('supabase/update-57-migration.sql')
   const whole = read('supabase/job-card-rebuild.sql')
-  assert.ok(whole.endsWith(full56) || whole.endsWith(full56.trimEnd() + '\n'), 'the rebuild script ends with the Update 56 migration')
+  assert.ok(whole.endsWith(full57) || whole.endsWith(full57.trimEnd() + '\n'), 'the rebuild script ends with the Update 57 migration')
   const at55 = whole.indexOf(full55.trimEnd())
   assert.ok(at55 > 0, 'it holds the Update 55 migration')
-  assert.ok(at55 + full55.trimEnd().length < whole.length - full56.trimEnd().length, 'before the Update 56 one')
+  const at56 = whole.indexOf(full56.trimEnd())
+  assert.ok(at56 > at55 + full55.trimEnd().length - 1, 'then the Update 56 one')
+  assert.ok(at56 + full56.trimEnd().length < whole.length - full57.trimEnd().length + 1, 'before the Update 57 one')
   assert.equal(read('supabase/schema.sql'), whole, 'schema.sql is the same as the rebuild script')
   assert.ok(rebuild.length > migration.length)
 })

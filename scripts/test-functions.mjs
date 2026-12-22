@@ -77,7 +77,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.includes('/storage/v1/object/public/customer-receipts/')) return new Response(PDF, { status: 200 })
   if (u === 'https://graph.facebook.com/v24.0/1055555555/media') return json({ id: 'MEDIA-1' })
   if (u === 'https://graph.facebook.com/v24.0/1055555555/messages') return json({ messaging_product: 'whatsapp', messages: [{ id: 'wamid.TESTID' }] })
-  if (u.startsWith('https://graph.facebook.com/v24.0/1055555555?')) return json({ display_phone_number: '+254 700 000 000', verified_name: 'Swahili Net Solution', quality_rating: 'GREEN' })
+  if (u.startsWith('https://graph.facebook.com/v24.0/1055555555?')) return json({ display_phone_number: '+254 119 995 491', verified_name: 'Swahili Net Solution', quality_rating: 'GREEN' })
   if (u.startsWith('https://graph.facebook.com/v24.0/2066666666/message_templates')) return json({ data: [{ name: 'sns_payment_receipt', status: 'APPROVED', language: 'en', category: 'UTILITY' }] })
   if (u.startsWith('https://proj.supabase.co/rest/v1/jobs?select=id,member_id,transport_amount')) return json(ALERT_JOBS)
   if (u.startsWith('https://proj.supabase.co/rest/v1/expenses?select=id,entry_type,status,amount')) return json(ALERT_EXPENSES)
@@ -116,7 +116,7 @@ await ok('send: a receipt goes to WhatsApp with its PDF, in the approved templat
   assert.equal(payload.template.name, 'sns_payment_receipt'); assert.equal(payload.template.language.code, 'en')
   const [header, text] = payload.template.components
   assert.equal(header.parameters[0].document.id, 'MEDIA-1'); assert.equal(header.parameters[0].document.filename, 'Receipt-SNS-26-1008.pdf')
-  assert.deepEqual(text.parameters.map((p) => p.text), ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026. If your subscription had expired, you may need to switch your router off and on to reconnect'])
+  assert.deepEqual(text.parameters.map((p) => p.text), ['Amina', 'Ksh 2,000.00', 'UKL41383DB', '21 Nov 2026 at 05:50 PM', 'SNS/26/1008', '21 Dec 2026'])           // an ordinary receipt: only the date (Update 57)
   assert.ok(message.headers.Authorization === `Bearer ${ENV.WHATSAPP_ACCESS_TOKEN}`, 'the access token is only ever sent to WhatsApp')
   assert.ok(calls.some((c) => c.url.endsWith('/rpc/begin_receipt_message')) && calls.some((c) => c.url.endsWith('/rpc/finish_receipt_message')), 'the message is logged before and after')
 })

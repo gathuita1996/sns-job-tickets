@@ -414,6 +414,7 @@ export function mapCommunication(row) {
     signName: row.sign_name || '', signTitle: row.sign_title || '',
     issuedBy: row.issued_by || null, issuedByName: row.issued_by_name || '', issuedAt: row.issued_at, recipientCount: Number(row.recipient_count) || 0,
     withdrawnAt: row.withdrawn_at || null, withdrawnBy: row.withdrawn_by || null, withdrawReason: row.withdraw_reason || '',
+    hasPhoto: row.has_photo === true,      // Update 57: the news has a photo (the picture itself is read only when the news is opened)
   }
 }
 export function mapCommunicationRecipient(row) {
@@ -448,6 +449,8 @@ export function mapReceipt(row) {
     // the Kenya date the subscription runs through ("2026-12-21"); a row that has none yet gets it from the end moment
     expiresOn: row.expires_on ? String(row.expires_on).slice(0, 10) : (row.valid_until ? eatDateKey(new Date(new Date(row.valid_until).getTime() - 1)) : null),
     daysCovered: Number(row.days_covered) || 30,
+    // Update 57: the admin said the customer's subscription had expired when they paid, so the receipt told them to restart their router
+    accountExpired: row.account_expired === true,
     payerName: row.payer_name || '',
     accountRef: row.account_ref || '',
     mpesaMessage: row.mpesa_message || '',

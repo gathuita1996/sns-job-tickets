@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Eye, Megaphone, Plus, Undo2, X } from 'lucide-react'
+import { Camera, Eye, Megaphone, Plus, Undo2, X } from 'lucide-react'
 import NewsCard from './NewsCard'
 import { EmptyState } from './shared'
 import { KINDS, KIND_LABEL, KIND_PLURAL, KIND_TAB, COMM_LIMITS, canSend, countKinds, itemsOfKind, kindsFor } from '../lib/communications'
@@ -18,11 +18,26 @@ const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !Numbe
 const excerpt = (body, max = 150) => { const t = String(body || '').replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max).trim()}…` : t }
 
 // ---- the window for news (a card, no letterhead) -----------------------------------------------------------------------------------------
-function NewsViewer({ communication, onClose, onOpened }) {
+//   loadPhoto(communication) -> the photo as "data:image/jpeg;base64,..." (Update 57): a photo is read only when its news is opened, so the list stays light
+function NewsViewer({ communication, onClose, onOpened, loadPhoto }) {
   const rootRef = useRef(null)
   const closeRef = useRef(null)
   const openedOnce = useRef(false)
+  const wantsPhoto = Boolean(communication.hasPhoto && loadPhoto)
+  const [photo, setPhoto] = useState({ state: wantsPhoto ? 'loading' : 'none', url: '' })
+  const [tries, setTries] = useState(0)
+  const loaderRef = useRef(loadPhoto)
+  loaderRef.current = loadPhoto                       // the screen draws again often; the photo is asked for once for each opening (and each "Try again")
   useModal(rootRef, { onEscape: onClose, initialFocus: () => closeRef.current })
+  useEffect(() => {
+    if (!wantsPhoto) return undefined
+    let alive = true
+    setPhoto({ state: 'loading', url: '' })
+    Promise.resolve().then(() => loaderRef.current(communication)).then(
+      (url) => { if (alive) setPhoto(url ? { state: 'ready', url } : { state: 'error', url: '' }) },
+      () => { if (alive) setPhoto({ state: 'error', url: '' }) })
+    return () => { alive = false }
+  }, [communication.id, wantsPhoto, tries])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (onOpened && !openedOnce.current) { openedOnce.current = true; onOpened(communication) }
   }, [communication, onOpened])
@@ -39,7 +54,8 @@ function NewsViewer({ communication, onClose, onOpened }) {
               <span><strong>This was withdrawn</strong> on {when(communication.withdrawnAt)}. Reason: {communication.withdrawReason || 'not given'}.</span>
             </div>
           )}
-          <NewsCard title={communication.title} body={communication.body} from={communication.issuedByName} date={communication.letterDate} />
+          <NewsCard title={communication.title} body={communication.body} from={communication.issuedByName} date={communication.letterDate}
+            photo={photo.state === 'ready' ? photo.url : ''} photoState={photo.state === 'loading' || photo.state === 'error' ? photo.state : ''} onRetryPhoto={() => setTries((n) => n + 1)} />
         </div>
       </div>
     </div>
@@ -47,10 +63,10 @@ function NewsViewer({ communication, onClose, onOpened }) {
 }
 
 // ---- opening one item: a warning letter or an official paper (the letter window), or news (the card) --------------------------------------------------
-function ItemViewer({ item, onClose, onViewed, onOpenLetter }) {
+function ItemViewer({ item, onClose, onViewed, onOpenLetter, onLoadPhoto }) {
   const record = item.toMe && item.unread
   if (item.source === 'warning') return <Suspense fallback={<Loading />}><LetterViewer letter={item.item} onClose={onClose} onOpened={record ? onOpenLetter : undefined} /></Suspense>
-  if (item.kind === 'news') return <NewsViewer communication={item.item} onClose={onClose} onOpened={record ? () => onViewed(item) : undefined} />
+  if (item.kind === 'news') return <NewsViewer communication={item.item} onClose={onClose} onOpened={record ? () => onViewed(item) : undefined} loadPhoto={onLoadPhoto} />
   return <Suspense fallback={<Loading />}><LetterViewer communication={item.item} onClose={onClose} onOpened={record ? () => onViewed(item) : undefined} /></Suspense>
 }
 
@@ -81,6 +97,7 @@ function CommunicationRow({ item, me, onOpen, onWithdraw }) {
           <p style={{ fontWeight: 600, fontSize: '0.9rem', overflowWrap: 'anywhere' }}>{item.title}</p>
           {item.unread && <span className="sns-badge sns-badge-new" data-comm-new="true">New</span>}
           <span className="sns-badge sns-badge-role" data-comm-kind-badge="true">{item.tag || KIND_LABEL[item.kind]}</span>
+          {item.kind === 'news' && record.hasPhoto && <span className="sns-badge sns-badge-role" data-comm-photo-badge="true"><Camera size={11} aria-hidden="true" style={{ marginRight: 3 }} />Photo</span>}
           {item.withdrawn && <span className="sns-badge sns-badge-pending" data-comm-withdrawn-badge="true">Withdrawn</span>}
         </div>
         <p className="sns-text-soft" style={{ fontSize: '0.76rem', marginTop: '0.15rem' }}>
@@ -137,7 +154,7 @@ export function CommunicationBanner({ items, actions, onSeeAll }) {
           </div>
         </section>
       )}
-      {opened && <ItemViewer item={opened} onClose={() => setOpenKey(null)} onViewed={actions.onViewed} onOpenLetter={actions.onOpenLetter} />}
+      {opened && <ItemViewer item={opened} onClose={() => setOpenKey(null)} onViewed={actions.onViewed} onOpenLetter={actions.onOpenLetter} onLoadPhoto={actions.onLoadPhoto} />}
     </>
   )
 }
@@ -168,7 +185,7 @@ export function CommunicationsView({ items, title, me, people, loaded = true, er
         : error ? <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.85rem' }} data-comm-error="true">{error}</p>
         : items.length === 0 ? <EmptyState message={emptyText || 'Nothing here yet.'} />
         : <ul className="sns-letter-list" data-comm-list="true">{items.map((item) => <CommunicationRow key={item.key} item={item} me={me} onOpen={(i) => setOpenKey(i.key)} onWithdraw={actions.onWithdraw} />)}</ul>}
-      {opened && <ItemViewer item={opened} onClose={() => setOpenKey(null)} onViewed={actions.onViewed} onOpenLetter={actions.onOpenLetter} />}
+      {opened && <ItemViewer item={opened} onClose={() => setOpenKey(null)} onViewed={actions.onViewed} onOpenLetter={actions.onOpenLetter} onLoadPhoto={actions.onLoadPhoto} />}
       {writing && (
         <Suspense fallback={<Loading />}>
           <CommunicationForm user={me} people={people} initialKind={startKind} onSubmit={actions.onIssue} onClose={() => setWriting(false)} />
@@ -225,7 +242,7 @@ export function StaffCommunications({ member, items, me, people, loaded = true, 
         : error ? <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{error}</p>
         : items.length === 0 ? <p className="sns-text-soft" style={{ fontSize: '0.85rem' }} data-no-communications="true">Nothing else has been sent to {member.fullName}: no letters, memos, notices, circulars, directives or documents.</p>
         : <ul className="sns-letter-list">{items.map((item) => <CommunicationRow key={item.key} item={item} me={me} onOpen={(i) => setOpenKey(i.key)} onWithdraw={actions.onWithdraw} />)}</ul>}
-      {opened && <ItemViewer item={{ ...opened, toMe: false }} onClose={() => setOpenKey(null)} onViewed={actions.onViewed} onOpenLetter={actions.onOpenLetter} />}
+      {opened && <ItemViewer item={{ ...opened, toMe: false }} onClose={() => setOpenKey(null)} onViewed={actions.onViewed} onOpenLetter={actions.onOpenLetter} onLoadPhoto={actions.onLoadPhoto} />}
       {writing && <Suspense fallback={<Loading />}><CommunicationForm user={me} people={people} initialKind="letter" initialMember={member} onSubmit={actions.onIssue} onClose={() => setWriting(false)} /></Suspense>}
     </div>
   )

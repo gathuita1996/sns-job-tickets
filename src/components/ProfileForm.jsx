@@ -2,11 +2,15 @@ import { useRef, useState } from 'react'
 import { Camera, Lock, Trash2, X } from 'lucide-react'
 import { FormField } from './shared'
 import Avatar from './Avatar'
+import JobTitleField, { useJobTitles } from './JobTitleField'
 import { ACCOUNT_NUMBER_FORMAT, BANKS } from '../lib/helpers'
 import { validateAvatarFile } from '../lib/image'
 import { missingInForm } from '../lib/profileComplete'
+import { RESERVED_JOB_TITLES, tidyTitle, titleProblem } from '../lib/jobTitles'
 
 const NUMBER_FORMAT = /^SNS\d{3,}$/i
+// Update 57: the title only the Director may hold ("Managing Director") is offered to the Director (and to employee number SNS001) and to nobody else
+const mayHoldReserved = (profile) => Boolean(profile) && (profile.isDirector === true || String(profile.employeeNumber || '').trim().toUpperCase() === 'SNS001')
 
 // problem : the words to show when a picture is still needed (Update 50)
 function AvatarPicker({ profile, canUpload, onUpload, onRemove, problem }) {
@@ -59,9 +63,13 @@ function startingForm(profile, bank) {
 }
 
 function ProfileFields({ profile, bank, contract, canEditNumber, isSelf, onClose, onSave, onUploadAvatar, onRemoveAvatar }) {
-  // Update 50: a member filling in their OWN profile must fill in every field (they may leave out the Title and, since Update 51,
-  // the SHA number; the employee number is given by the admin). An admin, and an admin editing someone else's profile, are not held to it.
+  // Update 50: a member filling in their OWN profile must fill in every field (they may leave out the SHA number; the employee number is
+  // given by the admin). An admin, and an admin editing someone else's profile, are not held to it.
+  // Update 57: the job title is required of everybody who fills in their OWN profile (an admin too), and is only checked, not required, when an
+  // admin edits somebody else's. It is chosen from the shared list; "Other" adds a new title to the list.
   const requireAll = Boolean(isSelf) && profile.role !== 'admin'
+  const { titles } = useJobTitles()
+  const extraTitles = mayHoldReserved(profile) ? RESERVED_JOB_TITLES : undefined
   const formRef = useRef(null)
   const [form, setForm] = useState(() => startingForm(profile, bank))
   // What is empty when the window opens is marked straight away, so the member can see what is left to do.
@@ -80,6 +88,7 @@ function ProfileFields({ profile, bank, contract, canEditNumber, isSelf, onClose
     if (!form.username.trim()) e.username = 'Required'
     else if (!/^[a-zA-Z0-9_.]{3,20}$/.test(form.username.trim())) e.username = '3–20 characters: letters, numbers, underscore, dot.'
     if (!form.contact.trim()) e.contact = 'Required'
+    if (isSelf || tidyTitle(form.title) !== '') { const problem = titleProblem(form.title, titles, extraTitles); if (problem) e.title = problem }
     if (canEditNumber && form.employeeNumber.trim() && !NUMBER_FORMAT.test(form.employeeNumber.trim())) e.employeeNumber = 'Use the format SNS001'
     const acct = form.accountNumber.trim(), bankName = form.bankName.trim()
     if (acct && !ACCOUNT_NUMBER_FORMAT.test(acct)) e.accountNumber = 'Use 4–30 letters, numbers, spaces or dashes.'
@@ -110,7 +119,7 @@ function ProfileFields({ profile, bank, contract, canEditNumber, isSelf, onClose
     }
     setSubmitting(true)
     await onSave({
-      full_name: form.fullName.trim(), username: form.username.trim(), contact: form.contact.trim(), title: form.title.trim() || null,
+      full_name: form.fullName.trim(), username: form.username.trim(), contact: form.contact.trim(), title: tidyTitle(form.title) || null,
       gender: form.gender || null, date_of_birth: form.dateOfBirth || null,
       id_number: form.idNumber.trim() || null, kra_pin: form.kraPin.trim() || null, sha_number: form.shaNumber.trim() || null,
       // only an admin editing someone else sends this, so nobody's own save ever touches their number
@@ -121,7 +130,7 @@ function ProfileFields({ profile, bank, contract, canEditNumber, isSelf, onClose
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} style={{ padding: '1.4rem' }} className="space-y-4">
-      {requireAll && <p className="sns-text-soft" style={{ fontSize: '0.82rem' }}>All fields are required, except Title and SHA number. Your employee number is given to you by the admin.</p>}
+      {requireAll && <p className="sns-text-soft" style={{ fontSize: '0.82rem' }}>All fields are required, except SHA number. Your employee number is given to you by the admin.</p>}
       <AvatarPicker profile={profile} canUpload={isSelf} onUpload={onUploadAvatar} onRemove={onRemoveAvatar} problem={pictureProblem} />
       <FormField label="Full name" error={errors.fullName}>
         <input className="sns-input" value={form.fullName} onChange={(e) => update('fullName', e.target.value)} />
@@ -132,9 +141,8 @@ function ProfileFields({ profile, bank, contract, canEditNumber, isSelf, onClose
       <FormField label="Contact number" error={errors.contact}>
         <input className="sns-input" value={form.contact} onChange={(e) => update('contact', e.target.value)} />
       </FormField>
-      <FormField label="Title (optional)" hint="e.g. Director, Operations Manager.">
-        <input className="sns-input" value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Director" />
-      </FormField>
+      <JobTitleField id="profile-job-title" value={form.title} onChange={(t) => update('title', t)} error={errors.title} extra={extraTitles}
+        hint={isSelf ? 'Choose from the list. If yours is not there, choose Other and type it: it is then offered to the next person who signs up.' : 'Choose from the list, or choose Other and type a new title.'} />
       {canEditNumber ? (
         <FormField label="Employee number" error={errors.employeeNumber} hint="Unique for each person, in the form SNS001. Use the Staff tab to give numbers to everyone at once.">
           <input className="sns-input sns-mono" value={form.employeeNumber} onChange={(e) => update('employeeNumber', e.target.value)} placeholder="e.g. SNS005" />
