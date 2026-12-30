@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import ExcelJS from 'exceljs'
 import * as core from '../src/lib/dataCore.js'
+import { validSignature } from '../src/lib/signature.js'
 let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('PASS', name) }
 
 const A = 'a0000000-0000-4000-8000-000000000001', S = 'a0000000-0000-4000-8000-000000000002', T = 'a0000000-0000-4000-8000-000000000003'
@@ -361,6 +362,27 @@ await ok('recorded Disagree answers and warning letters (Update 55) are in the f
   assert.equal(lw.getRow(3).getCell(lh.indexOf('(info) Staff member')).value, 'Former Person', 'a letter whose person is gone names them from the letter itself')
   const about = []; wb2.getWorksheet('About this file').eachRow((row) => about.push(String(row.getCell(1).value || '')))
   assert.ok(about.includes('Warning letters') && about.includes('Recorded Code of Conduct disagreements'))
+})
+await ok('signed warning letters (Update 59): the signatures and the days are in the file as plain text for safekeeping, even the largest signature fits one cell, and none of it is restored', async () => {
+  // the largest signature the rules allow: 40 strokes, 2,400 numbers in all, every one as long as it can be
+  const biggest = { v: 1, w: 1200, h: 600, strokes: Array.from({ length: 40 }, (_, s) => Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? 1200 - ((s * 7 + i) % 40) : 600 - ((s * 3 + i) % 30)))) }
+  assert.equal(validSignature(biggest), true, 'the test signature is the largest one that is allowed')
+  assert.ok(JSON.stringify(biggest).length > 9000 && JSON.stringify(biggest).length < 32767, 'it is long, and an Excel cell holds 32,767 letters')
+  const signed = { ...data.warning_letters[0], director_signature: biggest, director_signed_at: ts, director_signed_by: A, received_on: '2026-12-21', member_signature: biggest, acknowledged_on: '2026-12-23', acknowledged_at: ts }
+  const w = core.buildWorkbook(ExcelJS, { ...data, warning_letters: [signed, { ...data.warning_letters[1], director_signature: null, received_on: null, member_signature: null }] })
+  const buf = await w.xlsx.writeBuffer(); const w5 = new ExcelJS.Workbook(); await w5.xlsx.load(buf)
+  const back = core.parseBackup(w5)
+  assert.equal(back.rows.warning_letters.length, 2)
+  assert.deepEqual(JSON.parse(back.rows.warning_letters[0].director_signature), biggest, 'the Director\'s signature comes back as it was')
+  assert.deepEqual(JSON.parse(back.rows.warning_letters[0].member_signature), biggest, 'the member\'s signature comes back as it was')
+  assert.equal(String(back.rows.warning_letters[0].received_on), '2026-12-21')
+  assert.equal(String(back.rows.warning_letters[0].acknowledged_on), '2026-12-23')
+  assert.ok(!back.rows.warning_letters[1].director_signature && !back.rows.warning_letters[1].member_signature, 'a letter that is not signed has empty cells')
+  // the sheet has the new columns, and a restore sends none of it to the database
+  const sheet = w5.getWorksheet('Warning Letters'); const head = []; sheet.getRow(1).eachCell((c, i) => { head[i] = c.value })
+  for (const col of ['director_signature', 'director_signed_at', 'director_signed_by', 'received_on', 'member_signature', 'acknowledged_on', 'acknowledged_at']) assert.ok(head.includes(col), `${col} is a column of the sheet`)
+  assert.equal(core.TABLES.find((t) => t.table === 'warning_letters').exportOnly, true)
+  assert.ok(!core.TABLES.some((t) => t.table === 'saved_signatures'), 'the signatures people keep for later are personal to each person and are not in the file')
 })
 await ok('communications (Update 56) are in the file for safekeeping with who sent them and who opened them, and are never restored', async () => {
   assert.equal(core.TABLES.find((t) => t.table === 'communications').sheet, 'Communications')

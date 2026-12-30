@@ -16,10 +16,11 @@ import { COMPANY } from '../src/lib/codeOfConduct.js'
 import { SIGNATORY, validateLetter } from '../src/lib/warningLetter.js'
 import { mapWarningLetter } from '../src/lib/mappers.js'
 import { buildLetterFile } from '../src/lib/letterFile.js'
-import { buildLetterEmail, explainEmailFailure, handleLetterEmail, readLetterEmailConfig, REQUEST_TIMEOUT_MS } from '../netlify/lib/warningLetterEmail.mjs'
+import { buildLetterEmail, explainEmailFailure, handleLetterEmail, readLetterEmailConfig, receivedDay, REQUEST_TIMEOUT_MS } from '../netlify/lib/warningLetterEmail.mjs'
 import { RESEND_URL } from '../netlify/lib/lateAlert.mjs'
 import { DEFAULT_SENDER } from '../netlify/lib/alertConfig.mjs'
 import { EMAIL_ENDPOINT, EMAIL_TIMEOUT_MS, emailNotSentText, letterEmailNotice, sendLetterEmail } from '../src/lib/letterApi.js'
+import { compactSignature } from '../src/lib/signature.js'
 import handler from '../netlify/functions/warning-letter-email.mjs'
 
 let n = 0
@@ -100,11 +101,11 @@ function world({ letters = [letterRow()], resend = [{ status: 200, body: { id: '
   w.deps = (over = {}) => ({ env: ENV, fetch: w.fetch, log: (...args) => w.logs.push(args.map(String).join(' ')), sleep: async (ms) => { w.sleeps.push(ms) }, now: () => NOW.getTime(), ...over })
   return w
 }
-const ask = async (w, { token = 'tok-boss', body = { letterId: 5 }, method = 'POST', env, raw } = {}) => {
+const ask = async (w, { token = 'tok-boss', body = { letterId: 5 }, method = 'POST', env, raw, now } = {}) => {
   const headers = {}
   if (token) headers.authorization = token.startsWith('Bearer ') || token.startsWith('Token ') ? token : `Bearer ${token}`
   const request = new Request('https://snsjobcard.netlify.app/.netlify/functions/warning-letter-email', { method, headers, body: method === 'GET' ? undefined : (raw !== undefined ? raw : JSON.stringify(body)) })
-  const res = await handleLetterEmail(request, w.deps(env ? { env } : {}))
+  const res = await handleLetterEmail(request, w.deps({ ...(env ? { env } : {}), ...(now ? { now: () => now.getTime() } : {}) }))
   const text = await res.text()
   return { status: res.status, body: text ? JSON.parse(text) : null, text }
 }
@@ -259,7 +260,7 @@ await ok('a letter goes to the member\'s address as it is now in the app, once, 
   assert.equal(payload.from, DEFAULT_SENDER)
   assert.equal(payload.reply_to, 'florian@example.com', 'replies go to the Director who sent it')
   assert.equal(payload.subject, 'Second written warning: SNS/HR/WL/2026/007 (private and confidential)')
-  assert.deepEqual(w.recorded, [{ p_id: 5, p_to: 'tim@example.com', p_error: null }], 'when and to whom is written on the letter')
+  assert.deepEqual(w.recorded, [{ p_id: 5, p_to: 'tim@example.com', p_error: null, p_received_on: '2026-12-21' }], 'when and to whom is written on the letter, and (update 59) the day it went, which is the day it was received')
   noSecrets(w, r.body)
 })
 
@@ -276,6 +277,79 @@ await ok('the attachment is the letter as a PDF, byte for byte the file the port
   const pages = (bytes.toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length
   assert.ok(bytes.subarray(0, 5).toString() === '%PDF-' && pages === expected.pageCount && pages >= 1, `a PDF with the ${expected.pageCount} pages the portal shows (Update 56: as many pages as the letter needs)`)
   assert.equal((bytes.toString('latin1').match(/\/Subtype\s*\/Image/g) || []).length, 3, 'with the letterhead\'s three pictures')
+})
+
+// ---- Update 59: the day received, and the Director's signature on the copy in the email ------------------------------------------------------------
+const SCRIBBLE = compactSignature([
+  Array.from({ length: 60 }, (_, i) => [20 + i * 8, 100 + 50 * Math.sin(i / 4)]),
+  Array.from({ length: 30 }, (_, i) => [40 + i * 14, 30 + (i % 5) * 9]),
+]).signature
+const INK = /0\.06 0\.11 0\.42 RG/g
+const pdfOf = (w) => Buffer.from(w.resendCalls[0].payload.attachments[0].content, 'base64')
+const pdfText = (bytes) => bytes.toString('latin1')
+
+await ok('the day a letter is received is the day its email first goes: today in Kenya, never before the letter\'s own date, and the first day stands', () => {
+  assert.equal(receivedDay({ letterDate: '2026-12-21', receivedOn: null }, new Date('2026-12-21T13:30:00Z')), '2026-12-21')
+  assert.equal(receivedDay({ letterDate: '2026-12-21', receivedOn: null }, new Date('2026-12-23T08:00:00Z')), '2026-12-23', 'sent two days later: the day it went')
+  assert.equal(receivedDay({ letterDate: '2026-12-21', receivedOn: null }, new Date('2026-12-21T22:30:00Z')), '2026-12-22', 'after 9 pm UTC it is already tomorrow in Kenya')
+  assert.equal(receivedDay({ letterDate: '2026-12-21', receivedOn: '2026-12-22' }, new Date('2026-12-30T08:00:00Z')), '2026-12-22', 'sent again later: the first day stands')
+  assert.equal(receivedDay({ letterDate: '2026-12-25', receivedOn: null }, new Date('2026-12-21T08:00:00Z')), '2026-12-25', 'never before the day on the letter')
+})
+
+await ok('a first send on a later day: the copy in the email says it was received that day, and that day is what is written down', async () => {
+  const w = world()
+  const r = await ask(w, { now: new Date('2026-12-23T08:00:00Z') })
+  assert.equal(r.status, 200)
+  assert.deepEqual(w.recorded, [{ p_id: 5, p_to: 'tim@example.com', p_error: null, p_received_on: '2026-12-23' }])
+  const expected = buildLetterFile({ ...mapWarningLetter(letterRow()), receivedOn: '2026-12-23' })
+  assert.equal(Buffer.compare(pdfOf(w), Buffer.from(expected.bytes)), 0, 'the letter in the email is the letter with that day on it')
+  assert.ok(w.resendCalls[0].payload.text.includes('The day you received the letter is the day of this email, 23 December 2026.'))
+  assert.ok(pdfText(pdfOf(w)).includes('on\xa023\xa0December\xa02026.') || /23.{0,6}December.{0,6}2026/.test(pdfText(pdfOf(w))), 'the PDF says 23 December 2026')
+})
+
+await ok('sent again after it was received: the first day stands, on the copy and in the record', async () => {
+  const w = world({ letters: [letterRow({ received_on: '2026-12-22', emailed_at: '2026-12-22T08:00:00+00:00', email_attempts: 1 })] })
+  const r = await ask(w, { now: new Date('2026-12-30T08:00:00Z') })
+  assert.equal(r.status, 200)
+  assert.deepEqual(w.recorded, [{ p_id: 5, p_to: 'tim@example.com', p_error: null, p_received_on: '2026-12-22' }])
+  const expected = buildLetterFile(mapWarningLetter(letterRow({ received_on: '2026-12-22' })))
+  assert.equal(Buffer.compare(pdfOf(w), Buffer.from(expected.bytes)), 0)
+  assert.ok(w.resendCalls[0].payload.text.includes('is the day of this email, 22 December 2026.'), 'the email names the day it first went')
+})
+
+await ok('a failed send writes down no day: the letter is not received until an email has really gone', async () => {
+  const w = world({ resend: [{ status: 403, body: { message: 'You can only send testing emails to your own email address' } }] })
+  const r = await ask(w, { now: new Date('2026-12-23T08:00:00Z') })
+  assert.equal(r.status, 502)
+  assert.equal(w.recorded.length, 1)
+  assert.ok(!('p_received_on' in w.recorded[0]), JSON.stringify(w.recorded[0]))
+  assert.ok(w.recorded[0].p_error)
+})
+
+await ok('a letter the Director signed goes out with his signature on it, drawn from the stored strokes: the same bytes the portal makes', async () => {
+  assert.ok(SCRIBBLE, 'the sample signature is valid')
+  const row = letterRow({ director_signature: SCRIBBLE, director_signed_at: '2026-12-21T10:30:00+00:00' })
+  const w = world({ letters: [row] })
+  const r = await ask(w)
+  assert.equal(r.status, 200)
+  const bytes = pdfOf(w)
+  const expected = buildLetterFile({ ...mapWarningLetter(row), receivedOn: '2026-12-21' })
+  assert.equal(Buffer.compare(bytes, Buffer.from(expected.bytes)), 0)
+  assert.equal((pdfText(bytes).match(INK) || []).length, 1, 'one signature in ink: the Director\'s (the employee\'s box is empty until they sign)')
+  const unsigned = world()
+  await ask(unsigned)
+  assert.equal((pdfText(pdfOf(unsigned)).match(INK) || []).length, 0, 'no ink on a letter that is not signed')
+  assert.ok(bytes.length > pdfOf(unsigned).length, 'the signed letter is the larger file')
+})
+
+await ok('a letter that was already acknowledged (sent again later) shows both signatures and both days', async () => {
+  const row = letterRow({ director_signature: SCRIBBLE, director_signed_at: '2026-12-21T10:30:00+00:00', received_on: '2026-12-21', member_signature: SCRIBBLE, acknowledged_on: '2026-12-24', acknowledged_at: '2026-12-24T07:00:00+00:00' })
+  const w = world({ letters: [row] })
+  const r = await ask(w)
+  assert.equal(r.status, 200)
+  assert.equal((pdfText(pdfOf(w)).match(INK) || []).length, 2, 'two signatures in ink')
+  const expected = buildLetterFile(mapWarningLetter(row))
+  assert.equal(Buffer.compare(pdfOf(w), Buffer.from(expected.bytes)), 0)
 })
 
 await ok('the From address is the one set in ALERT_EMAIL_FROM (a verified domain); the reply-to is left out when the Director has no usable address', async () => {
@@ -312,19 +386,21 @@ await ok('the email text: short, in plain words, with the first name, the refere
   assert.equal(subject, 'Second written warning: SNS/HR/WL/2026/007 (private and confidential)')
   assert.ok(text.startsWith('Dear Timothy,\n\n'))
   assert.ok(text.includes('Please find attached your second written warning (reference SNS/HR/WL/2026/007), dated 21 December 2026.'))
-  assert.ok(text.includes('staff portal (https://snsjobcard.netlify.app): open My profile, then Warning letters.'))
-  assert.ok(/Signing a copy of the letter confirms that you have received it\. It does not mean that you agree with it\./.test(text))
+  assert.ok(text.includes('Please sign in to the staff portal (https://snsjobcard.netlify.app), open My profile, then Warning letters, and open the letter.'))
+  assert.ok(text.includes('Below the letter you can sign it, with your finger, a pen or the mouse, and choose the date you are signing, to confirm that you have received it.'))
+  assert.ok(/Signing confirms receipt only\. It does not mean that you agree with the letter\./.test(text))
+  assert.ok(!text.includes('Signing a copy of the letter'), 'the old "sign a copy" sentence is gone: the signing is done in the portal')
   assert.ok(text.includes('within 7 days of'))
   assert.ok(text.includes('private and confidential'))
   assert.ok(text.includes('Florian Musau\nManaging Director, Swahili Net Solution\n\nUkunda Diani, Kwale County, Kenya | 0119 995 491 | swahilinet25@gmail.com'), 'the signature block, without the company name twice, then the address')
   assert.ok(text.endsWith('\n') && !text.endsWith('\n\n') && !/\n\n\n/.test(text), 'no stray blank lines')
-  assert.ok(text.length < 1300, `${text.length} letters`)
+  assert.ok(text.length < 1500, `${text.length} letters`)
   assert.ok(!/[{}<>]|undefined|null/.test(text))
 })
 
 await ok('the email text adapts: no portal address, a single day, no first name, a title without the company name, each level', () => {
   const base = mapWarningLetter(letterRow())
-  assert.ok(buildLetterEmail({ letter: base, portalUrl: '' }).text.includes('staff portal: open My profile, then Warning letters.'))
+  assert.ok(buildLetterEmail({ letter: base, portalUrl: '' }).text.includes('Please sign in to the staff portal, open My profile, then Warning letters, and open the letter.'))
   const oneDay = { ...base, content: { ...base.content, r_days: 1 } }
   assert.ok(buildLetterEmail({ letter: oneDay }).text.includes('within 1 day of') && !buildLetterEmail({ letter: oneDay }).text.includes('1 days'))
   assert.ok(buildLetterEmail({ letter: { ...base, memberName: '' } }).text.startsWith('Dear colleague,'))
@@ -397,7 +473,7 @@ await ok('the Director can send it again after a failure and it records a second
   const w = world({ letters: [letterRow({ email_attempts: 1, email_error: 'The email was not sent: Resend could not be reached. Please try again in a minute.' })] })
   const r = await ask(w)
   assert.equal(r.status, 200)
-  assert.deepEqual(w.recorded, [{ p_id: 5, p_to: 'tim@example.com', p_error: null }], 'success clears the earlier problem (the database does that for a null error)')
+  assert.deepEqual(w.recorded, [{ p_id: 5, p_to: 'tim@example.com', p_error: null, p_received_on: '2026-12-21' }], 'success clears the earlier problem (the database does that for a null error), and says the day')
 })
 
 await ok('the words for each failure the Director can act on', () => {

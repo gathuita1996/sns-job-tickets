@@ -240,7 +240,8 @@ const mig53 = read('supabase/update-53-migration.sql')                      // t
 const mig54 = read('supabase/update-54-migration.sql')                      // the update after it: it does not touch this rule, and the full script ends with it
 const mig55 = read('supabase/update-55-migration.sql')                       // the update after that (Disagree record, transport notice, warning letters)
 const mig56 = read('supabase/update-56-migration.sql')                       // the update after that (Communications)
-const mig57 = read('supabase/update-57-migration.sql')                       // the update after that (receipts, news photo, job titles); the full script ends with it
+const mig57 = read('supabase/update-57-migration.sql')                       // the update after that (receipts, news photo, job titles)
+const mig59 = read('supabase/update-59-migration.sql')                       // signatures on warning letters (it does not touch the fault rule); the full script ends with it
 const mig52 = read('supabase/update-52-migration.sql')                      // as delivered with update 52 (it still asked for the two texts on "Other")
 const mig51 = read('supabase/update-51-migration.sql')
 const mig50 = read('supabase/update-50-migration.sql')
@@ -330,9 +331,12 @@ await ok('it only adds: two optional text columns, two functions and one trigger
 
 await ok('the full set-up scripts are one file that carries this update once and the ones before it, in order', () => {
   assert.equal(rebuild, schema)
-  assert.ok(rebuild.endsWith(mig57), 'the full script ends with update 57, which does not change the fault rule')
+  assert.ok(rebuild.endsWith(mig59), 'the full script ends with update 59, which does not change the fault rule')
+  assert.ok(!/job_fault_report_missing|require_fault_report/.test(mig59), 'update 59 leaves the fault rule alone')
+  assert.equal(rebuild.split(mig59).length - 1, 1, 'update 59 is carried once, last')
+  assert.ok(rebuild.indexOf(mig57) < rebuild.indexOf(mig59), 'update 59 comes after update 57')
   assert.ok(!/job_fault_report_missing|require_fault_report/.test(mig54) && !/job_fault_report_missing|require_fault_report/.test(mig55) && !/job_fault_report_missing|require_fault_report/.test(mig56) && !/job_fault_report_missing|require_fault_report/.test(mig57), 'so update 53 is still the last word on it')
-  assert.equal(rebuild.split(mig57).length - 1, 1, 'update 57 is carried once, last')
+  assert.equal(rebuild.split(mig57).length - 1, 1, 'update 57 is carried once, just before update 59')
   assert.equal(rebuild.split(mig56).length - 1, 1, 'update 56 is carried once, just before it')
   assert.ok(rebuild.indexOf(mig56) < rebuild.indexOf(mig57), 'update 57 comes after update 56')
   assert.equal(rebuild.split(mig55).length - 1, 1, 'update 55 is carried once, just before update 56')

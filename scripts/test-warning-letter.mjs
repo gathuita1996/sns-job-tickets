@@ -91,10 +91,13 @@ const TEMPLATE = {
   acknowledgement: 'Please sign the copy of this letter to confirm you have received it. Signing confirms receipt only and does not mean you agree with its contents.',
   closing: 'Yours sincerely,',
   cc: 'cc: Personnel file',
+  // Update 59: the day the letter was received is filled in (the day the email went), the signature is drawn (a box for it), and the line "Date:"
+  // became "Date acknowledged:", because the day the employee acknowledges a letter may be later than the day they received it
   ack: {
     heading: 'Employee acknowledgement of receipt',
-    first: 'I, {name}, acknowledge that I have received this letter on {blank}.',
-    second: 'Signature: {blank}    Date: {blank}',
+    first: 'I, {name}, acknowledge that I have received this letter on {date}.',
+    signLabel: 'Signature:',
+    dateLabel: 'Date acknowledged:',
     declines: 'If the employee declines to sign: ',
     witness: 'Delivered in the presence of {blank} on {blank}. Witness signature: {blank}',
   },
@@ -229,11 +232,14 @@ await ok('8. Acknowledgement, the sign-off, the copy line and the employee\'s ac
   assert.equal(m.signTitle, 'Managing Director, Swahili Net Solution')
   assert.equal(m.cc, TEMPLATE.cc)
   assert.equal(m.ack.heading, TEMPLATE.ack.heading)
-  const flat = m.ack.paragraphs.map((runs) => noNbsp(text(runs)))
-  assert.equal(underscores(flat[0]), fill(TEMPLATE.ack.first, { name: 'Timothy Mwakazi', blank: '___' }).replace('on ___.', 'on ___.'))
-  assert.equal(underscores(flat[1]), fill(TEMPLATE.ack.second, { blank: '___' }))
-  assert.equal(underscores(flat[2]), TEMPLATE.ack.declines + fill(TEMPLATE.ack.witness, { blank: '___' }))
-  assert.equal(m.ack.paragraphs[2][0].italic, true)
+  assert.equal(noNbsp(text(m.ack.intro)), fill(TEMPLATE.ack.first, { name: 'Timothy Mwakazi', date: '21 December 2026' }), 'the day received is filled in (a letter nobody has emailed yet counts as received on its own day)')
+  assert.equal(m.ack.signLabel, TEMPLATE.ack.signLabel)
+  assert.equal(m.ack.dateLabel, TEMPLATE.ack.dateLabel)
+  assert.equal(m.ack.acknowledged, false)
+  assert.equal(m.ack.signature, null, 'nothing is signed yet: the box is empty')
+  assert.equal(underscores(noNbsp(m.ack.date)), '___', 'and the date acknowledged is a blank to write on')
+  assert.equal(underscores(noNbsp(text(m.ack.decline))), TEMPLATE.ack.declines + fill(TEMPLATE.ack.witness, { blank: '___' }))
+  assert.equal(m.ack.decline[0].italic, true)
 })
 
 await ok('the person who signs can be changed, and the template\'s Managing Director is what is offered', () => {
@@ -244,7 +250,9 @@ await ok('the person who signs can be changed, and the template\'s Managing Dire
 
 await ok('the word in a blank stays with the line it belongs to: the blanks are tied to the word before them', () => {
   const m = compose(1, 'attendance')
-  for (const runs of m.ack.paragraphs) for (const r of runs) assert.ok(!/ _/.test(r.text.replace(/    Date:/, '')), `no blank starts a line on its own: ${JSON.stringify(r.text)}`)
+  for (const runs of [m.ack.intro, m.ack.decline]) for (const r of runs) assert.ok(!/ _/.test(r.text), `no blank starts a line on its own: ${JSON.stringify(r.text)}`)
+  assert.ok(!/ /.test(m.ack.date), 'the date acknowledged is one piece, so a line never ends in the middle of it')
+  assert.ok(/ on\u00a0\d+\u00a0[A-Z][a-z]+\u00a0\d{4}\.$/.test(text(m.ack.intro)), 'and so is the date received')
 })
 
 await ok('the address block: name, job title with department, employee number only when the person has one', () => {
@@ -841,7 +849,9 @@ await ok('a signature never stands alone on a page: however many lines come befo
     ['with a closing line', { closing: 'Yours sincerely,' }],
     ['with a closing line and a copy line', { closing: 'Yours sincerely,', cc: 'cc: Personnel file' }],
     ['with an issued line', { closing: 'Yours sincerely,', issued: 'Issued on 22 December 2026' }],
-    ['with the acknowledgement of receipt beside it', { closing: 'Yours sincerely,', ack: { heading: 'Employee acknowledgement of receipt', paragraphs: [[{ text: 'I confirm that I have received and read this letter and that its contents have been explained to me.' }], [{ text: 'Signature: ____________  Date: ____________' }]] } }],
+    ['with the acknowledgement of receipt beside it', { closing: 'Yours sincerely,', directorSignature: null, ack: {
+      heading: 'Employee acknowledgement of receipt', intro: [{ text: 'I confirm that I have received and read this letter and that its contents have been explained to me.' }],
+      signLabel: 'Signature:', signature: null, dateLabel: 'Date acknowledged:', acknowledged: false, date: '____________', decline: [{ text: 'If the employee declines to sign: ', italic: true }] } }],
   ]
   let alone = 0, pageBreaks = 0
   for (const [name, extra] of variants) {
@@ -957,9 +967,10 @@ await ok('a row from the database becomes a letter the app can use, and a missin
 })
 
 await ok('what the Director\'s form sends is only the choices and the words: the number, the date, the issuer and the name are the database\'s to write', () => {
-  const sent = warningLetterToDbFields('u1', { level: 2, nature: 'misconduct', months: 12, content: { e1: 'x' }, ref_no: 99, letterDate: '2020-01-01', issuedBy: 'forged' })
-  assert.deepEqual(Object.keys(sent).sort(), ['content', 'level', 'member_id', 'months', 'nature'])
-  assert.deepEqual(sent, { member_id: 'u1', level: 2, nature: 'misconduct', months: 12, content: { e1: 'x' } })
+  const sent = warningLetterToDbFields('u1', { level: 2, nature: 'misconduct', months: 12, content: { e1: 'x' }, ref_no: 99, letterDate: '2020-01-01', issuedBy: 'forged', signature: { v: 1 }, directorSignedBy: 'forged' })
+  // (Update 59: and the Director's signature; who signed it and when are the database's to write)
+  assert.deepEqual(Object.keys(sent).sort(), ['content', 'director_signature', 'level', 'member_id', 'months', 'nature'])
+  assert.deepEqual(sent, { member_id: 'u1', level: 2, nature: 'misconduct', months: 12, content: { e1: 'x' }, director_signature: { v: 1 } })
 })
 
 // ======================================================================================================================
@@ -999,17 +1010,20 @@ await ok('the SQL: only the Director issues, nobody edits or deletes, a member o
   assert.ok(/revoke all on public\.warning_letter_counters from anon, authenticated/.test(migration), 'the number counter is out of reach')
 })
 
-await ok('the rebuild script (for a new project) holds the Update 55 migration, then the Update 56 one and then the Update 57 one, byte for byte, and schema.sql is the same file', () => {
+await ok('the rebuild script (for a new project) holds the Update 55 migration, then the Update 56 one, then the Update 57 one and then the Update 59 one, byte for byte, and schema.sql is the same file', () => {
   const full55 = read('supabase/update-55-migration.sql')
   const full56 = read('supabase/update-56-migration.sql')
   const full57 = read('supabase/update-57-migration.sql')
+  const full59 = read('supabase/update-59-migration.sql')
   const whole = read('supabase/job-card-rebuild.sql')
-  assert.ok(whole.endsWith(full57) || whole.endsWith(full57.trimEnd() + '\n'), 'the rebuild script ends with the Update 57 migration')
+  assert.ok(whole.endsWith(full59) || whole.endsWith(full59.trimEnd() + '\n'), 'the rebuild script ends with the Update 59 migration')
   const at55 = whole.indexOf(full55.trimEnd())
   assert.ok(at55 > 0, 'it holds the Update 55 migration')
   const at56 = whole.indexOf(full56.trimEnd())
   assert.ok(at56 > at55 + full55.trimEnd().length - 1, 'then the Update 56 one')
-  assert.ok(at56 + full56.trimEnd().length < whole.length - full57.trimEnd().length + 1, 'before the Update 57 one')
+  const at57 = whole.indexOf(full57.trimEnd())
+  assert.ok(at57 > at56 + full56.trimEnd().length - 1, 'then the Update 57 one')
+  assert.ok(at57 + full57.trimEnd().length < whole.length - full59.trimEnd().length + 1, 'before the Update 59 one')
   assert.equal(read('supabase/schema.sql'), whole, 'schema.sql is the same as the rebuild script')
   assert.ok(rebuild.length > migration.length)
 })

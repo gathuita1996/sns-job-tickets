@@ -12,6 +12,7 @@ import { mapWarningLetter } from '../../src/lib/mappers.js'
 import { buildLetterFile } from '../../src/lib/letterFile.js'
 import { LEVEL_NAME, firstNameOf, longDate, DAYS_RANGE } from '../../src/lib/warningLetter.js'
 import { COMPANY } from '../../src/lib/codeOfConduct.js'
+import { eatDateKey } from '../../src/lib/eat.js'
 import { readAlertConfig, EMAIL_ADDRESS } from './alertConfig.mjs'
 import { supabaseApi } from './supabaseRest.mjs'
 import { sendEmail, AlertError } from './lateAlert.mjs'
@@ -51,8 +52,17 @@ export function explainEmailFailure(message) {
   return text || 'The email was not sent.'
 }
 
+// The day the member is treated as having received the letter (Update 59): the day the email first went. When it has gone before, that day stands (the
+// database keeps it); the first time it is today in Kenya (never before the letter's own date). The same rule is in record_warning_letter_email.
+export function receivedDay(letter, now = new Date()) {
+  if (letter.receivedOn) return letter.receivedOn
+  const today = eatDateKey(now)
+  return letter.letterDate && letter.letterDate > today ? letter.letterDate : today
+}
+
 // The message that goes with the attached letter. Short: the letter itself says everything.
-export function buildLetterEmail({ letter, portalUrl = '' }) {
+//   receivedOn   the day the letter counts as received (see receivedDay): the day of this email
+export function buildLetterEmail({ letter, portalUrl = '', receivedOn = '' }) {
   const c = letter.content || {}
   const days = Number(c.r_days) || DAYS_RANGE.standard
   const first = firstNameOf(letter.memberName)
@@ -64,8 +74,10 @@ export function buildLetterEmail({ letter, portalUrl = '' }) {
   const lines = [
     first ? `Dear ${first},` : 'Dear colleague,', '',
     `Please find attached your ${level.toLowerCase()} (reference ${ref}), dated ${longDate(letter.letterDate)}.`, '',
-    portalUrl ? `You can also read it at any time in the staff portal (${portalUrl}): open My profile, then Warning letters.` : 'You can also read it at any time in the staff portal: open My profile, then Warning letters.', '',
-    `Signing a copy of the letter confirms that you have received it. It does not mean that you agree with it. If you disagree, you may submit a written response within ${days} ${days === 1 ? 'day' : 'days'} of receiving the letter.`, '',
+    (portalUrl ? `Please sign in to the staff portal (${portalUrl}), open My profile, then Warning letters, and open the letter.` : 'Please sign in to the staff portal, open My profile, then Warning letters, and open the letter.')
+      + ' Below the letter you can sign it, with your finger, a pen or the mouse, and choose the date you are signing, to confirm that you have received it.'
+      + (receivedOn ? ` The day you received the letter is the day of this email, ${longDate(receivedOn)}.` : ''), '',
+    `Signing confirms receipt only. It does not mean that you agree with the letter. If you disagree, you may submit a written response within ${days} ${days === 1 ? 'day' : 'days'} of receiving the letter.`, '',
     'This message and the letter are private and confidential.', '',
     ...signature, '',
     `Ukunda Diani, Kwale County, Kenya | ${COMPANY.phones[0]} | ${COMPANY.email}`,
@@ -103,7 +115,8 @@ export async function handleLetterEmail(request, deps) {
   if (letter.withdrawnAt) return reply(409, fail('withdrawn', 'This letter has been withdrawn, so it is not sent.'))
 
   // where it goes: the member's email address as it is now in the app
-  const record = (to, error) => db.serviceRpc('record_warning_letter_email', { p_id: letter.id, p_to: to || '', p_error: error || null })
+  // (update 59: a successful send also says which day it was, which becomes the day the letter was received; the database keeps the first one)
+  const record = (to, error, receivedOn) => db.serviceRpc('record_warning_letter_email', { p_id: letter.id, p_to: to || '', p_error: error || null, ...(receivedOn ? { p_received_on: receivedOn } : {}) })
   if (!letter.memberId) {
     const message = 'This person\'s account no longer exists, so there is nobody to email.'
     await record('', message)
@@ -120,13 +133,15 @@ export async function handleLetterEmail(request, deps) {
     return reply(422, fail('no_email', message))
   }
 
-  // the letter, built here from what is stored
+  // the letter, built here from what is stored; the day it is received (the day of this email, the first time) is filled in on it, so the copy in the
+  // email already says when it was received
+  const receivedOn = receivedDay(letter, new Date((deps.now || Date.now)()))
   let file
-  try { file = buildLetterFile(letter) } catch (error) {
+  try { file = buildLetterFile({ ...letter, receivedOn }) } catch (error) {
     log('warning-letter-email: the PDF could not be built', letter.id, String((error && error.message) || error).slice(0, 200))
     return reply(500, fail('pdf_failed', 'The letter could not be prepared for the email. It is still in the portal.'))
   }
-  const message = buildLetterEmail({ letter, portalUrl: cfg.appUrl })
+  const message = buildLetterEmail({ letter, portalUrl: cfg.appUrl, receivedOn })
   const replyTo = me && EMAIL_ADDRESS.test(clean(me.email)) ? clean(me.email) : undefined
 
   try {
@@ -137,7 +152,7 @@ export async function handleLetterEmail(request, deps) {
       idempotencyKey: `warning-letter-${letter.id}-${letter.emailAttempts + 1}`,
       fetch: withTimeout, sleep: deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, RETRY_WAIT_MS)))),
     })
-    const recorded = await record(to, null)
+    const recorded = await record(to, null, receivedOn)
     if (!recorded.ok) log('warning-letter-email: could not write down the result', letter.id, recorded.status)
     return reply(200, { ok: true, to, duplicate: Boolean(sent.duplicate), emailedAt: new Date((deps.now || Date.now)()).toISOString() })
   } catch (error) {

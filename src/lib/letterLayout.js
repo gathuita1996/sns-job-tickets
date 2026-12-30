@@ -16,6 +16,7 @@
 // Director checks on screen is exactly what the member gets.
 import { width, wrapRuns } from './letterText.js'
 import { COLORS, CONTENT_W, FRAME, MARGIN, PAGE, RIGHT, furniture } from './letterhead.js'
+import { PEN_RGB, inkItem } from './signature.js'
 
 export { PAGE, MARGIN, width, wrapRuns }
 export const TEXT_WIDTH = CONTENT_W
@@ -28,6 +29,7 @@ const INK = COLORS.ink
 const BLUE = COLORS.blue
 const NAVY = [0x1f / 255, 0x3a / 255, 0x5f / 255]                // 1F3A5F: the section headings
 const FAINT = COLORS.grey
+const PEN = PEN_RGB                                                // the ink of a signature: a dark pen blue, so a signature is never mistaken for typed text (the same on the pad and in the PDF)
 const TABLE_HEAD = [0xea / 255, 0xf2 / 255, 0xfb / 255]          // EAF2FB
 const BORDER = [0xbb / 255, 0xbb / 255, 0xbb / 255]              // BBBBBB
 
@@ -164,29 +166,51 @@ function buildAtoms(model, S) {
   }
 
   // ---- the sign-off, and the employee's acknowledgement of receipt beside it when the paper has one --------------------------------------------------
+  // Update 59: a warning letter carries the Director's signature, drawn in the room above his name (or the place for it, until he has signed), and the
+  // employee's part has the day the letter was received, a box for the employee's signature (empty until they sign) and the day they acknowledged it.
   if (model.signName) {
     const hasAck = Boolean(model.ack)
+    const signs = 'directorSignature' in model                             // the paper has the Director's signature (or the place for it)
     const leftW = (hasAck ? 0.36 : 0.62) * W
     const pad = 0.55 * S
     const closing = model.closing ? setup([{ text: model.closing }], { x: L, w: leftW, size: S, lineH: pitch }) : null
     const name = setup([{ text: model.signName, bold: true }], { x: L, w: leftW, size: S, lineH: pitch })
     const title = model.signTitle ? setup([{ text: model.signTitle }], { x: L, w: leftW, size: S, lineH: pitch }) : null
     const cc = model.cc ? setup([{ text: model.cc }], { x: L, w: leftW, size: S, lineH: pitch }) : null
-    const space = model.closing ? 2.4 * S : 0.3 * S                       // room to sign by hand
+    const space = model.closing ? (signs ? 3 : 2.4) * S : 0.3 * S          // room to sign
     const leftH = (closing ? closing.h : 0) + space + (model.closing ? 0.12 * S : 0) + name.h + (title ? title.h : 0) + (cc ? cc.h : 0)
 
     const panelX = L + leftW + 0.04 * W, panelW = W - leftW - 0.04 * W
     const inX = panelX + pad, inW = panelW - 2 * pad
-    const ackHead = hasAck ? setup([{ text: model.ack.heading, bold: true }], { x: inX, w: inW, size: S, lineH: pitch }) : null
-    const ackParas = hasAck ? model.ack.paragraphs.map((runs) => setup(runs, { x: inX, w: inW, size: S, lineH: pitch })) : []
-    const rightH = hasAck ? pad + ackHead.h + 0.2 * S + ackParas.reduce((n, p, i) => n + p.h + (i === ackParas.length - 1 ? 0 : 0.2 * S), 0) + pad : 0
+    const ack = model.ack
+    const ackHead = hasAck ? setup([{ text: ack.heading, bold: true }], { x: inX, w: inW, size: S, lineH: pitch }) : null
+    const intro = hasAck ? setup(ack.intro, { x: inX, w: inW, size: S, lineH: pitch }) : null
+    const signLabelW = hasAck ? width('regular', S, ack.signLabel) + 0.6 * S : 0
+    const signH = 2.6 * S                                                 // the height of the box for the employee's signature
+    const dateLine = hasAck ? setup([{ text: `${ack.dateLabel}\u00a0` }, { text: ack.date }], { x: inX, w: inW, size: S, lineH: pitch }) : null
+    const decline = hasAck ? setup(ack.decline, { x: inX, w: inW, size: S, lineH: pitch }) : null
+    const g = 0.3 * S
+    const rightH = hasAck ? pad + ackHead.h + 0.2 * S + intro.h + g + signH + g + dateLine.h + g + decline.h + pad : 0
     const h = Math.max(leftH, rightH)
+
+    // a thin box (four fine lines) for a signature to go in, and a faint word in it while it is empty
+    const outline = (items, x, top, w, bh) => {
+      pushRule(items, x, x + w, top, BORDER, 0.5); pushRule(items, x, x + w, top + bh, BORDER, 0.5)
+      pushVertical(items, x, top, top + bh, BORDER, 0.5); pushVertical(items, x + w, top, top + bh, BORDER, 0.5)
+    }
+    const hint = (items, x, top, bh, str) => pushText(items, x + 0.5 * S, top + (bh - pitch) / 2, pitch, S, 'italic', str, FAINT)
 
     atoms.push({
       h, before: model.closing ? 0.5 * S : 1.1 * S, after: 0.5 * S, keepNext: Boolean(model.issued),
       draw: (top, items) => {
         let ly = top
         if (closing) { closing.lines.forEach((_, i) => closing.drawLine(i, ly + i * pitch, items)); ly += closing.h }
+        if (model.closing && signs) {
+          const boxTop = ly + 0.1 * S, boxH = space - 0.2 * S, boxW = Math.min(leftW, 140)
+          const ink = model.directorSignature ? inkItem(model.directorSignature, { x: L + 0.2 * S, y: Y(boxTop + boxH), w: boxW - 0.4 * S, h: boxH }, { stroke: PEN }) : null
+          if (ink) items.push(ink)
+          else { outline(items, L, boxTop, boxW, boxH); hint(items, L, boxTop, boxH, "Director's signature") }
+        }
         ly += space
         if (model.closing) { pushRule(items, L, L + Math.min(leftW, 140), ly, INK, 0.6); ly += 0.12 * S }
         name.lines.forEach((_, i) => name.drawLine(i, ly + i * pitch, items)); ly += name.h
@@ -195,7 +219,16 @@ function buildAtoms(model, S) {
         if (hasAck) {
           let ry = top + pad
           ackHead.lines.forEach((_, i) => ackHead.drawLine(i, ry + i * pitch, items)); ry += ackHead.h + 0.2 * S
-          ackParas.forEach((p, k) => { p.lines.forEach((_, i) => p.drawLine(i, ry + i * pitch, items)); ry += p.h + (k === ackParas.length - 1 ? 0 : 0.2 * S) })
+          intro.lines.forEach((_, i) => intro.drawLine(i, ry + i * pitch, items)); ry += intro.h + g
+          // "Signature:" with the box for it to the right; the label stands on the bottom edge of the box
+          const boxX = inX + signLabelW, boxW = inW - signLabelW
+          pushText(items, inX, ry + signH - pitch, pitch, S, 'regular', ack.signLabel)
+          outline(items, boxX, ry, boxW, signH)
+          const ink = ack.signature ? inkItem(ack.signature, { x: boxX + 0.3 * S, y: Y(ry + signH - 0.2 * S), w: boxW - 0.6 * S, h: signH - 0.4 * S }, { stroke: PEN }) : null
+          if (ink) items.push(ink); else hint(items, boxX, ry, signH, 'Sign here')
+          ry += signH + g
+          dateLine.lines.forEach((_, i) => dateLine.drawLine(i, ry + i * pitch, items)); ry += dateLine.h + g
+          decline.lines.forEach((_, i) => decline.drawLine(i, ry + i * pitch, items)); ry += decline.h
           ry += pad
           pushRule(items, panelX, panelX + panelW, top, BLUE, 0.75)
           pushRule(items, panelX, panelX + panelW, ry, BLUE, 0.75)

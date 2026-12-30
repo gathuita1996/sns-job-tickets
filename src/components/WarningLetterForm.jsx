@@ -10,13 +10,18 @@ import {
 } from '../lib/warningLetter'
 import { useModal } from '../lib/useModal'
 import { useJobTitles } from './JobTitleField'
+import SignatureField from './SignatureField'
+import { useSavedSignatures } from './SignaturesContext'
+import { NO_CHOICE, hasSignature, keepChoice } from '../lib/signatureChoice'
 
 // The Director's form for a warning letter (Update 55). The Director picks the option (A, B or C: first, second or final warning), then the nature
 // of the concern, then fills in every blank of the template (the parts that were in {curly braces}). The letter is drawn beside the form as it
 // is typed (page after page, on the company letterhead), with the blanks still to fill shown as {curly braces}, and a note says how many pages it takes and how large the text is. Nothing is saved until
 // "Issue the letter" is pressed and confirmed.
 //   member    the person the letter is for         letters  every letter (to know the standing and fill in the earlier warnings)
-//   today     the Kenya day as "YYYY-MM-DD"        onSubmit({ level, nature, months, content }) -> { ok, message?, letter?, email? }
+//   today     the Kenya day as "YYYY-MM-DD"        onSubmit({ level, nature, months, content, signature }) -> { ok, message?, letter?, email? }
+// Update 59: the letter is signed by the Director before it is issued (step 10): he draws his signature or chooses one he saved, it appears on the letter
+// in the preview, and the letter cannot be issued without it.
 const OPTION_TEXT = {
   1: 'A first formal warning. It follows a verbal discussion or our observations.',
   2: 'A second warning, after a first written warning when the improvement has not been achieved or the matter has recurred.',
@@ -102,6 +107,8 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
   const [pane, setPane] = useState('form')
   const [done, setDone] = useState(null)
   const [leaving, setLeaving] = useState(false)
+  const [sign, setSign] = useState(NO_CHOICE)                  // the Director's signature, as the signature box describes it (src/lib/signatureChoice.js)
+  const signatures = useSavedSignatures()
   const bodyRef = useRef(null)
   const rootRef = useRef(null)
   const submitRef = useRef(null)
@@ -112,7 +119,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
   // Closing a form that has been filled in asks first (Escape, the cross and Cancel all lead there), so a slip of a key does not throw away a long letter.
   const startedAs = useRef(null)
   if (startedAs.current === null) startedAs.current = JSON.stringify([initial.level, '', initial.months, initial.content])
-  const dirty = !done && JSON.stringify([level, nature, months, content]) !== startedAs.current
+  const dirty = !done && JSON.stringify([level, nature, months, content]) !== startedAs.current          // (the signature box appears only once the nature is chosen, which is already a change)
   const backToForm = () => {
     setLeaving(false); setConfirming(false)
     setTimeout(() => { if (submitRef.current) submitRef.current.focus() }, 0)
@@ -154,10 +161,11 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
   const shownError = (key) => (attempted || touched[key] ? validation.errors[key] : undefined)
 
   // the page, drawn as it is typed (a little behind the typing, so typing stays smooth)
-  const draft = useDeferredValue({ level, nature, months, content })
+  const draft = useDeferredValue({ level, nature, months, content, signature: sign.signature })
   const prepared = useMemo(() => prepareLetter({
     level: draft.level, nature: draft.nature, months: draft.months, letterDate: today, refYear: Number(today.slice(0, 4)), refNo: null,
     memberName: member.fullName, memberDepartment: member.department, memberNumber: member.employeeNumber, content: normalizeContent(draft.level, draft.nature, draft.content),
+    directorSignature: draft.signature || null,
   }, { blanks: true }), [draft, today, member])
   const fits = prepared.layout.fits
   const size = prepared.layout.size
@@ -261,10 +269,13 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
   }
 
   const levelFields = LEVEL_FIELDS[level].filter((k) => k !== 'a_verbal_date' || content.a_basis === 'verbal')
+  // the signature is asked for last, and only once something has been tried (as with every other box)
+  const signed = hasSignature(sign)
+  const signError = attempted && !signed ? (sign.problem || 'Draw your signature, or choose one you saved. A letter cannot be issued without your signature.') : ''
   const attempt = () => {
     setAttempted(true); setProblem('')
     const bad = Object.keys(validation.errors)
-    if (bad.length > 0 || !nature) {
+    if (bad.length > 0 || !nature || !signed) {
       setConfirming(false); setPane('form')
       setTimeout(() => {
         const el = bodyRef.current && (bodyRef.current.querySelector('[aria-invalid="true"]') || bodyRef.current.querySelector('[data-wl-nature-group]'))
@@ -279,8 +290,12 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
     if (busy) return
     setBusy(true); setProblem('')
     try {
-      const result = await onSubmit({ level, nature, months, content: validation.content })
-      if (result && result.ok) { setDone(result); setConfirming(false) }
+      const result = await onSubmit({ level, nature, months, content: validation.content, signature: sign.signature })
+      if (result && result.ok) {
+        // the letter is issued and signed whatever happens next; keeping the signature for later letters is done after, and is only reported
+        const kept = await keepChoice(sign, signatures.save)
+        setDone({ ...result, kept }); setConfirming(false)
+      }
       else { setProblem((result && result.message) || 'The letter could not be issued. Please try again.'); setConfirming(false) }
     } catch {
       setProblem('The letter could not be issued. Please check the connection and try again.'); setConfirming(false)
@@ -305,6 +320,8 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
               {done.letter ? <>Reference <strong className="sns-mono">SNS/HR/WL/{done.letter.refYear}/{String(done.letter.refNo).padStart(3, '0')}</strong>. </> : null}
               They are told in the app the next time they open it, and the letter stays in their profile. It cannot be edited or deleted; you can only withdraw it, with a reason.
             </p>
+            {done.kept && done.kept.kept && <p className="flex items-center gap-2" data-wl-signature-kept="true" style={{ fontSize: '0.86rem' }}><Check size={16} style={{ color: 'var(--confirmed)' }} aria-hidden="true" /> Your signature was kept: you can choose it on your next letters.</p>}
+            {done.kept && done.kept.message && <p className="flex items-start gap-2" data-wl-signature-kept="failed" role="status" style={{ fontSize: '0.86rem' }}><AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" /> <span>The letter is signed and issued. Your signature could not be kept for later: {done.kept.message}</span></p>}
             {done.email && done.email.ok && <p className="flex items-center gap-2" data-wl-email="sent" style={{ fontSize: '0.86rem' }}><Check size={16} style={{ color: 'var(--confirmed)' }} aria-hidden="true" /> The letter was emailed to {done.email.to}.</p>}
             {done.email && !done.email.ok && (
               <p className="flex items-start gap-2" data-wl-email="failed" role="alert" style={{ fontSize: '0.86rem', color: 'var(--danger)' }}>
@@ -379,8 +396,9 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
                         </div>
                       </fieldset>
                     </Step>
-                    <Step n={10} title="Signed by">
+                    <Step n={10} title="Signed by" hint="Your signature goes on the letter above your name, and the letter cannot be issued without it.">
                       {['sign_name', 'sign_title'].map(renderField)}
+                      <SignatureField id="wl-signature" who="Your signature" onChange={setSign} error={signError} disabled={busy} />
                     </Step>
                   </>
                 )}
@@ -409,7 +427,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
                 </div>
               ) : confirming ? (
                 <div className="sns-letter-confirm" data-wl-confirm="true" role="alertdialog" aria-label="Confirm the warning letter" tabIndex={-1} ref={confirmRef}>
-                  <p style={{ fontSize: '0.86rem' }}><strong>Issue this {LEVEL_NAME[level].toLowerCase()} to {member.fullName}?</strong> They are told in the app and by email. A letter cannot be edited or deleted after it is issued; it can only be withdrawn, with a reason.</p>
+                  <p style={{ fontSize: '0.86rem' }}><strong>Issue this {LEVEL_NAME[level].toLowerCase()} to {member.fullName}?</strong> They are told in the app and by email. The letter carries your signature. A letter cannot be edited or deleted after it is issued; it can only be withdrawn, with a reason.</p>
                   <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
                     <button type="button" className="sns-btn-primary" onClick={issue} disabled={busy} data-wl-confirm-yes="true"><FileWarning size={16} aria-hidden="true" /> {busy ? 'Issuing…' : 'Yes, issue the letter'}</button>
                     <button type="button" className="sns-btn-secondary" onClick={backToForm} disabled={busy}>Back to the letter</button>

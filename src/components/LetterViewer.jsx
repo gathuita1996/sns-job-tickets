@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Download, Printer, X } from 'lucide-react'
+import { AlertCircle, Check, Download, Printer, X } from 'lucide-react'
 import LetterPreview from './LetterPreview'
+import { AcknowledgeCard, DirectorSignCard, SigningNotes } from './LetterSigning'
+import { useLetterSigning } from './SignaturesContext'
 import { buildCommunicationFile, buildLetterFile, prepareCommunication, prepareLetter } from '../lib/letterFile'
 import { KIND_LABEL } from '../lib/communications'
 import { printBytes, saveBytes } from '../lib/pdfActions'
-import { LEVEL_NAME, NATURE_LABEL } from '../lib/warningLetter'
+import { LEVEL_NAME, NATURE_LABEL, signingStatus } from '../lib/warningLetter'
+import { signingNotes } from '../lib/letterSigningText'
 import { formatEatDateTimeComma } from '../lib/eat'
 import { useModal } from '../lib/useModal'
 
@@ -14,6 +17,9 @@ import { useModal } from '../lib/useModal'
 //   letter         a warning letter as the app reads it (mapWarningLetter)
 //   communication  a paper as the app reads it (mapCommunication)          (one of the two)
 //   onOpened       called once when the window opens, for the person's own paper that they had not opened before (the database remembers the first time)
+//   startAt        'sign': a warning letter opens at its signing box (the "Sign it" buttons of the lists)
+// Update 59: under a warning letter the person who can sign it sees the box to do that: the member, to acknowledge that they received it (a signature and
+// the day), and the Director, for a letter that was issued without his signature. What is signed appears on the letter, in the PDF and in the email copy.
 function PlainBlock({ block }) {
   if (block.type === 'p') return <p>{block.runs.map((r, j) => (r.bold ? <strong key={j}>{r.text}</strong> : <span key={j}>{r.text}</span>))}</p>
   if (block.type === 'lines') return <p>{block.lines.map((line, j) => <span key={j}>{line}<br /></span>)}</p>
@@ -27,6 +33,8 @@ function PlainBlock({ block }) {
     </table>
   )
 }
+
+const plain = (runs) => (runs || []).map((r) => r.text).join('').replace(/\u00a0/g, ' ')
 
 function PlainText({ model }) {
   return (
@@ -43,23 +51,56 @@ function PlainText({ model }) {
         </section>
       ))}
       <p>{[model.closing, model.signName, model.signTitle].filter(Boolean).join(' ')}</p>
+      {'directorSignature' in model && <p>{model.directorSignature ? 'Signed electronically by the Director.' : 'Not signed by the Director yet.'}</p>}
+      {model.ack && (
+        <section>
+          <h5>{model.ack.heading}</h5>
+          <p>{plain(model.ack.intro)}</p>
+          <p>{model.ack.acknowledged ? `Signed by the employee. ${model.ack.dateLabel} ${model.ack.date.replace(/\u00a0/g, ' ')}.` : 'Not signed by the employee yet.'}</p>
+        </section>
+      )}
     </div>
   )
 }
 
-export default function LetterViewer({ letter, communication, onClose, onOpened }) {
+export default function LetterViewer({ letter, communication, onClose, onOpened, startAt }) {
   const paper = communication || letter
+  const signing = useLetterSigning()
   const prepared = useMemo(() => (communication ? prepareCommunication(communication) : prepareLetter(letter)), [letter, communication])
   const rootRef = useRef(null)
   const closeRef = useRef(null)
   const [busy, setBusy] = useState('')
   const [problem, setProblem] = useState('')
   const openedOnce = useRef(false)
+  const cardRef = useRef(null)
+  const doneRef = useRef(null)
+  const [signedNotice, setSignedNotice] = useState(null)
 
   useModal(rootRef, { onEscape: onClose, initialFocus: () => closeRef.current })
   useEffect(() => {
     if (onOpened && !openedOnce.current) { openedOnce.current = true; onOpened(paper) }
   }, [paper, onOpened])
+
+  // Update 59: who can sign this letter now (a warning letter only; a communication is not signed)
+  const isMember = Boolean(letter && !communication && signing.meId && letter.memberId === signing.meId)
+  const isDirector = Boolean(letter && !communication && signing.isDirector)
+  const status = letter && !communication ? signingStatus(letter) : null
+  const canAcknowledge = isMember && status.needsMember && typeof signing.acknowledge === 'function'
+  const canDirectorSign = !canAcknowledge && isDirector && status.needsDirector && typeof signing.sign === 'function'
+  const notes = letter && !communication ? signingNotes(letter, { isMember, isDirector }) : []
+  const goToCard = () => {
+    const el = cardRef.current
+    if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    el.focus({ preventScroll: true })
+  }
+  useEffect(() => {
+    if (startAt !== 'sign') return undefined
+    const t = setTimeout(goToCard, 80)
+    return () => clearTimeout(t)
+  }, [startAt])                                      // eslint-disable-line react-hooks/exhaustive-deps
+  const onSigned = (who, kept) => setSignedNotice({ who, kept })
+  useEffect(() => { if (signedNotice && doneRef.current) doneRef.current.focus() }, [signedNotice])
 
   const act = (kind) => {
     setBusy(kind); setProblem('')
@@ -90,12 +131,25 @@ export default function LetterViewer({ letter, communication, onClose, onOpened 
               <span><strong>{communication ? 'This paper was withdrawn' : 'This letter was withdrawn'}</strong> on {formatEatDateTimeComma(new Date(paper.withdrawnAt))}. Reason: {paper.withdrawReason || 'not given'}.{communication ? '' : ' It no longer counts as a warning.'}</span>
             </div>
           )}
+          {signedNotice && (
+            <p ref={doneRef} tabIndex={-1} role="status" className="sns-sign-done" data-sign-done={signedNotice.who}>
+              <Check size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>
+                {signedNotice.who === 'member' ? 'Thank you. Your signature and the date are now on the letter.' : 'Your signature is now on the letter.'}
+                {signedNotice.kept && signedNotice.kept.kept ? ' Your signature was kept: you can choose it on your next letters.' : ''}
+                {signedNotice.kept && signedNotice.kept.message ? ` It could not be kept for later: ${signedNotice.kept.message}` : ''}
+              </span>
+            </p>
+          )}
+          {!signedNotice && <SigningNotes notes={notes} onGo={canAcknowledge || canDirectorSign ? goToCard : undefined} />}
           <div className="flex gap-2" style={{ flexWrap: 'wrap', marginBottom: '0.9rem' }}>
             <button type="button" className="sns-btn-primary" onClick={() => act('download')} disabled={busy !== ''} data-letter-download="true"><Download size={16} aria-hidden="true" /> Download PDF</button>
             <button type="button" className="sns-btn-secondary" onClick={() => act('print')} disabled={busy !== ''} data-letter-print="true"><Printer size={16} aria-hidden="true" /> Print</button>
           </div>
           {problem && <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.82rem', marginBottom: '0.7rem' }}>{problem}</p>}
           <div className="sns-letter-sheet"><LetterPreview layout={layout} label={`${kindName} ${model.ref}`} /></div>
+          {canAcknowledge && <AcknowledgeCard letter={letter} cardRef={cardRef} onDone={onSigned} />}
+          {canDirectorSign && <DirectorSignCard letter={letter} cardRef={cardRef} onDone={onSigned} />}
           <details className="sns-letter-textblock">
             <summary>Read it as text</summary>
             <PlainText model={model} />

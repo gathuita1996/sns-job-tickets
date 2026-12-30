@@ -212,7 +212,8 @@ const mig53 = read('supabase/update-53-migration.sql')                       // 
 const mig54 = read('supabase/update-54-migration.sql')                       // the update after that (access point hosts, Code of Conduct, absences without notice)
 const mig55 = read('supabase/update-55-migration.sql')                       // the update after that (Disagree record, transport notice, warning letters)
 const mig56 = read('supabase/update-56-migration.sql')                       // the update after that (Communications)
-const mig57 = read('supabase/update-57-migration.sql')                       // the update after that (the job title joins the profile rule); the full script ends with it
+const mig57 = read('supabase/update-57-migration.sql')                       // the update after that (the job title joins the profile rule)
+const mig59 = read('supabase/update-59-migration.sql')                       // signatures on warning letters (nothing to do with the profile rules); the full script ends with it
 const code51 = mig51.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')
 const rebuild = read('supabase/job-card-rebuild.sql')
 const schema = read('supabase/schema.sql')
@@ -282,12 +283,15 @@ await ok('it is safe to run again and changes nobody\'s profile: only functions,
   assert.match(code51, /create trigger trg_require_complete_profile before insert on public\.jobs/)
 })
 
-await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52, 53, 54, 55, 56 and 57', () => {
+await ok('the full set-up scripts are one file that carries this update once, after update 50 and before the later updates 52, 53, 54, 55, 56, 57 and 59', () => {
   assert.equal(rebuild, schema)
-  assert.ok(rebuild.endsWith(mig57), 'the full script now ends with update 57, which adds the job title to the list of fields (and leaves the guard alone)')
+  assert.ok(rebuild.endsWith(mig59), 'the full script now ends with update 59, which is about signatures on warning letters and leaves the profile rules alone')
+  assert.ok(!/require_complete_profile|profile_is_complete|profile_missing_fields/.test(mig59), 'update 59 leaves the guard and the list of fields alone')
+  assert.equal(rebuild.split(mig59).length - 1, 1, 'it carries update 59 once, last')
+  assert.ok(rebuild.indexOf(mig57) < rebuild.indexOf(mig59), 'and update 59 comes after update 57')
   assert.ok(!/require_complete_profile|profile_is_complete/.test(mig55) && !/require_complete_profile|profile_is_complete/.test(mig56) && !/require_complete_profile|profile_is_complete/.test(mig57), 'updates 55, 56 and 57 leave the guard alone')
   assert.ok(!/profile_missing_fields/.test(mig55) && !/profile_missing_fields/.test(mig56), 'and updates 55 and 56 leave the list of fields alone; update 57 is its last word')
-  assert.equal(rebuild.split(mig57).length - 1, 1, 'it carries update 57 once, last')
+  assert.equal(rebuild.split(mig57).length - 1, 1, 'it carries update 57 once, just before update 59')
   assert.equal(rebuild.split(mig56).length - 1, 1, 'it carries update 56 once, just before update 57')
   assert.ok(rebuild.indexOf(mig56) < rebuild.indexOf(mig57), 'and update 57 comes after update 56')
   assert.equal(rebuild.split(mig55).length - 1, 1, 'it carries update 55 once, just before update 56')

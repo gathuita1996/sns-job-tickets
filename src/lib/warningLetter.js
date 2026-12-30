@@ -270,6 +270,29 @@ export const lettersOf = (letters, memberId) => (letters || []).filter((l) => l.
 // letters a member has not opened yet (the notification)
 export const unopenedLetters = (letters, memberId) => lettersOf(letters, memberId).filter((l) => !l.viewedAt)
 
+// ---- the two signatures (Update 59) -----------------------------------------------------------------------------------------------
+// Where a letter stands for signing. The Director's signature is put on when the letter is issued (a letter issued before update 59 may not have one,
+// and the Director can add it); the member's acknowledgement is a signature and the day they acknowledge it, added once they have the letter. A
+// withdrawn letter is not signed any more (what it already carries stays).
+//   receivedOn      the day the letter counts as received: the day the email went (fixed once the member acknowledges), or the day it was issued
+//                   when no email has gone
+//   acknowledgedOn  the day the member put on the letter (it may be later than the day it was received), or ''
+export function signingStatus(letter) {
+  const withdrawn = Boolean(letter && letter.withdrawnAt)
+  const directorSigned = Boolean(letter && letter.directorSignature)
+  const acknowledged = Boolean(letter && letter.memberSignature && letter.acknowledgedOn)
+  return {
+    directorSigned,
+    acknowledged,
+    receivedOn: (letter && (letter.receivedOn || letter.letterDate)) || '',
+    acknowledgedOn: (letter && letter.acknowledgedOn) || '',
+    needsDirector: !withdrawn && !directorSigned,
+    needsMember: !withdrawn && !acknowledged,
+  }
+}
+// the letters of a member that are waiting for their signature (not withdrawn, not yet acknowledged)
+export const awaitingSignature = (letters, memberId) => lettersOf(letters, memberId).filter((l) => signingStatus(l).needsMember)
+
 // ---- the form's starting point ----------------------------------------------------------------------------------------------------
 // member: { id, fullName, title, department, employeeNumber }; letters: every letter; today: "YYYY-MM-DD"
 export function startingDraft({ member, letters = [], today, level, titles = JOB_TITLES }) {
@@ -354,6 +377,9 @@ export function composeLetter(letter, { blanks = false } = {}) {
       : p(lead('Final warning:'), ' Failure to improve, or any repeat of this or similar conduct, may lead to further disciplinary action, up to and including termination of employment, in accordance with your contract and applicable law.')
 
   const dept = departmentName(letter.memberDepartment)
+  // the day the letter was received: the day the email first went, and the letter's own day until an email has gone (Update 59);
+  // the form's preview does not know it yet
+  const receivedText = longDate(letter.receivedOn) || (blanks ? '{date received}' : longDate(letter.letterDate))
   const who = asShown(letter.memberName, NAME_MAX)
   const number = asShown(letter.memberNumber, NUMBER_MAX)
   const issue = val('issue').toUpperCase()
@@ -383,15 +409,20 @@ export function composeLetter(letter, { blanks = false } = {}) {
     signName: val('sign_name'),
     signTitle: val('sign_title'),
     cc: 'cc: Personnel file',
-    // the employee's acknowledgement of receipt: the blanks are filled in by hand on the printed copy; a blank is kept with the word before it
-    // (a no-break space), so a line never ends with a blank on its own
+    // Update 59: the Director's signature (null until he has signed: the page then shows the place for it)
+    directorSignature: letter.directorSignature || null,
+    // the employee's acknowledgement of receipt (Update 59): the day the letter was received, a place for the employee's signature (drawn in the
+    // portal, or signed by hand on a printed copy) and the day they acknowledged it, which may be a later day than the day they received it.
+    // A word is kept with what follows it (a no-break space), so a line never ends with "on" or a blank on its own.
     ack: {
       heading: 'Employee acknowledgement of receipt',
-      paragraphs: [
-        [{ text: `I, ${who}, acknowledge that I have received this letter on\u00a0${blank(12)}.` }],
-        [{ text: `Signature:\u00a0${blank(22)}    Date:\u00a0${blank(14)}` }],
-        [{ text: 'If the employee declines to sign: ', italic: true }, { text: `Delivered in the presence\u00a0of\u00a0${blank(14)} on\u00a0${blank(10)}. Witness\u00a0signature:\u00a0${blank(18)}`, italic: true }],
-      ],
+      intro: [{ text: `I, ${who}, acknowledge that I have received this letter on\u00a0${receivedText.replace(/ /g, '\u00a0')}.` }],
+      signLabel: 'Signature:',
+      signature: letter.memberSignature || null,
+      dateLabel: 'Date acknowledged:',
+      acknowledged: Boolean(letter.memberSignature),
+      date: letter.acknowledgedOn ? longDate(letter.acknowledgedOn).replace(/ /g, '\u00a0') : blank(14),
+      decline: [{ text: 'If the employee declines to sign: ', italic: true }, { text: `Delivered in the presence\u00a0of\u00a0${blank(14)} on\u00a0${blank(10)}. Witness\u00a0signature:\u00a0${blank(18)}`, italic: true }],
     },
     issued: `Issued electronically through the staff portal on ${longDate(letter.letterDate)}.`,
     fileName: `${['Warning-letter', formatRef(letter.refYear, letter.refNo).replace(/\//g, '-'), who.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')].filter(Boolean).join('-')}.pdf`,
@@ -400,16 +431,20 @@ export function composeLetter(letter, { blanks = false } = {}) {
 
 // ---- what the person is told when the database says no --------------------------------------------------------------------------
 export const LETTER_NEEDS_UPDATE = 'This needs update 55 in the database: run supabase/update-55-migration.sql first.'
+// Update 59: the new code was put up before update 59 was run. Without this, the missing columns would be reported with the sentence above, which sends the person to a file that was run long ago.
+export const SIGNING_NEEDS_UPDATE = 'Signing letters needs update 59 in the database: run supabase/update-59-migration.sql first.'
+const SIGNING_PARTS = /director_signature|director_signed|member_signature|received_on|acknowledged_on|acknowledged_at|sign_warning_letter|acknowledge_warning_letter/i
 // The database's own sentences are already plain; only the field names inside them are swapped for the words on the form.
 const FIELD_KEYS = Object.keys(FIELD_NAME).sort((a, b) => b.length - a.length)
 const withFieldNames = (text) => text.replace(new RegExp(`\\b(${FIELD_KEYS.join('|')})\\b`, 'g'), (key) => FIELD_NAME[key])
 export function letterErrorMessage(error, fallback = 'The letter could not be saved. Please try again.') {
   if (!error) return ''
   const text = String(error.message || '')
+  if (SIGNING_PARTS.test(text) && (['PGRST202', 'PGRST204', '42703', '42883'].includes(error.code) || /schema cache|does not exist|could not find/i.test(text))) return SIGNING_NEEDS_UPDATE
   if (error.code === 'PGRST205' || error.code === '42P01' || (/warning_letters/i.test(text) && /schema cache|does not exist|relation/i.test(text))) return LETTER_NEEDS_UPDATE
   if (error.code === '42501' || /row-level security|permission denied/i.test(text)) return 'Only the Director can issue a warning letter.'
   if (error.code === '23505' || /warning_letters_ref_unique|duplicate key/i.test(text)) return 'Another letter was issued at the same moment. Please try again.'
-  if (/^(Only the Director|You cannot issue|This person already|Choose who|That person is not|Please sign in|Say why|Please keep the reason|This letter is already|A warning letter cannot)/.test(text)) return text
+  if (/^(Only the Director|You cannot issue|This person already|Choose who|That person is not|Please sign in|Say why|Please keep the reason|This letter is already|A warning letter cannot|Sign the letter|The signature could not|A signature on|This letter has been withdrawn|This letter is not addressed|This letter does not exist|You have already acknowledged|Choose the date|The date cannot)/.test(text)) return text
   if (/^(The warning|The nature|The part |The date |The choice |The days |The review date|Tick at least|Choose )/.test(text) || /is missing|cannot be in the future/.test(text)) return withFieldNames(text)
   return fallback
 }

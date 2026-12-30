@@ -399,11 +399,20 @@ export function mapWarningLetter(row) {
     issuedBy: row.issued_by || null, issuedAt: row.issued_at, viewedAt: row.viewed_at || null,
     withdrawnAt: row.withdrawn_at || null, withdrawnBy: row.withdrawn_by || null, withdrawReason: row.withdraw_reason || '',
     emailedAt: row.emailed_at || null, emailTo: row.email_to || '', emailError: row.email_error || '', emailAttempts: Number(row.email_attempts) || 0,
+    // Update 59: the two signatures (the strokes the person drew: src/lib/signature.js) and the two dates
+    directorSignature: isSignatureObject(row.director_signature) ? row.director_signature : null, directorSignedAt: row.director_signed_at || null, directorSignedBy: row.director_signed_by || null,
+    receivedOn: row.received_on || null,
+    memberSignature: isSignatureObject(row.member_signature) ? row.member_signature : null, acknowledgedOn: row.acknowledged_on || null, acknowledgedAt: row.acknowledged_at || null,
   }
 }
-// what the Director's form sends: only the choices and the words (the database writes the rest)
-export function warningLetterToDbFields(memberId, { level, nature, months, content }) {
-  return { member_id: memberId, level, nature, months, content }
+const isSignatureObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+// a signature a person keeps for later letters (Update 59). The name may be empty (the person gave none); then the day it was saved names it.
+export function mapSavedSignature(row) {
+  return { id: row.id, label: typeof row.label === 'string' ? row.label : '', signature: isSignatureObject(row.signature) ? row.signature : null, createdAt: row.created_at || null }
+}
+// what the Director's form sends: only the choices, the words and his signature (the database writes the rest, and who signed and when)
+export function warningLetterToDbFields(memberId, { level, nature, months, content, signature }) {
+  return { member_id: memberId, level, nature, months, content, director_signature: signature || null }
 }
 
 // A paper sent through Communications (Update 56), and the row that says a person it was sent to has opened it.

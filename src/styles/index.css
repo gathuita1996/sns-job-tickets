@@ -525,3 +525,58 @@ textarea.sns-coc-input { resize: vertical; min-height: 4.2rem; line-height: 1.4;
 [data-quick-panel] { --nav-card-desc: var(--ink-soft); }
 /* Update 57: the Communications heading of the members' portal opens and closes like "All expenses/purchases"; its small words use the softer ink as well */
 [data-quick-collapsible] .sns-collapsible-hint, [data-quick-collapsible] .sns-collapsible-head .sns-text-faint { color: var(--ink-soft); }
+
+/* ---- Signing letters (Update 59): the drawing pad, the saved signatures, and the boxes under an open letter where it is signed ------------------ */
+.sns-badge-signed { background: var(--standing-green-bg); color: var(--standing-green-fg); border: 1px solid var(--standing-green-line); }
+.sns-sign-notes { list-style: none; margin: 0 0 0.9rem; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.sns-sign-note { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0.35rem 0.55rem; padding: 0.55rem 0.8rem; border-radius: 10px; font-size: 0.84rem; border: 1px solid var(--line); background: var(--card); color: var(--ink); overflow-wrap: anywhere; }
+.sns-sign-note svg { flex-shrink: 0; margin-top: 0.18rem; }
+.sns-sign-note span { flex: 1 1 14rem; min-width: 0; }
+.sns-sign-note[data-tone="wait"] { background: var(--stamp-pale); border-color: var(--stamp); }
+.sns-sign-note[data-tone="done"] { background: var(--standing-green-bg); border-color: var(--standing-green-line); color: var(--standing-green-fg); }
+.sns-sign-go { padding: 0.35rem 0.8rem; font-size: 0.78rem; }
+.sns-sign-done { display: flex; gap: 0.5rem; background: var(--standing-green-bg); border: 1px solid var(--standing-green-line); color: var(--standing-green-fg); border-radius: 10px; padding: 0.7rem 0.85rem; font-size: 0.86rem; font-weight: 600; margin: 0 0 0.9rem; overflow-wrap: anywhere; }
+.sns-sign-done:focus { outline: none; }
+.sns-sign-card { max-width: 40rem; margin: 1.1rem auto 0; border: 1px solid var(--signal); border-radius: 12px; background: var(--card); padding: 1rem 1.1rem 1.1rem; display: flex; flex-direction: column; gap: 0.85rem; box-shadow: 0 0 0 3px var(--signal-pale); }
+.sns-sign-card:focus { outline: none; }
+.sns-sign-card:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+.sns-sign-card-title { display: flex; align-items: center; gap: 0.45rem; font-weight: 700; font-size: 0.98rem; color: var(--ink); }
+.sns-sign-intro { font-size: 0.84rem; color: var(--ink-soft); }
+.sns-sign-dates { margin: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.sns-sign-dates dt { font-size: 0.74rem; font-weight: 600; color: var(--ink-soft); }
+.sns-sign-dates dd { margin: 0; font-weight: 700; font-size: 0.92rem; }
+.sns-sign-dates dd span { font-weight: 400; font-size: 0.78rem; }
+.sns-sign-date label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--ink-soft); margin-bottom: 0.3rem; }
+.sns-sign-date input[type="date"] { max-width: 12rem; }
+.sns-sign-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; }
+
+.sns-sigfield { border: none; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.sns-sigfield:focus { outline: none; }
+.sns-sigfield[aria-invalid="true"] .sns-sigpad { border-color: var(--danger); }
+.sns-sigfield-legend { font-size: 0.8rem; font-weight: 600; color: var(--ink-soft); padding: 0; margin-bottom: 0.35rem; }
+.sns-sig-modes { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.sns-sig-mode { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; font-size: 0.82rem; font-weight: 600; cursor: pointer; background: var(--card); color: var(--ink); }
+.sns-sig-mode[data-checked="true"] { border-color: var(--signal); background: var(--signal-pale); color: var(--signal-deep); }
+.sns-sig-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.sns-sig-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; padding: 0.4rem 0.7rem; background: var(--card); }
+.sns-sig-item[data-checked="true"] { border-color: var(--signal); box-shadow: 0 0 0 2px var(--signal-pale); }
+.sns-sig-option { display: flex; align-items: center; gap: 0.7rem; flex: 1 1 14rem; min-width: 0; cursor: pointer; }
+.sns-sig-name { font-size: 0.82rem; font-weight: 600; overflow-wrap: anywhere; }
+.sns-sigthumb { width: 9rem; height: 3rem; flex-shrink: 0; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.sns-sig-delete { display: inline-flex; align-items: center; gap: 0.3rem; }
+.sns-sig-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; font-size: 0.78rem; flex: 1 1 100%; }
+.sns-sig-small { padding: 0.3rem 0.7rem; font-size: 0.78rem; }
+.sns-sig-keep { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
+.sns-sig-label label { display: block; font-size: 0.78rem; font-weight: 600; color: var(--ink-soft); margin-bottom: 0.25rem; }
+.sns-sig-label input { max-width: 18rem; }
+.sns-sigpad-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
+.sns-sigpad { display: block; width: 100%; max-width: 30rem; aspect-ratio: 3 / 1; background: #fff; border: 1px dashed var(--ink-soft); border-radius: 10px; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.sns-sigpad-line { stroke: #8795a4; stroke-width: 1; stroke-dasharray: 4 5; vector-effect: non-scaling-stroke; }
+.sns-sigpad-hint { fill: #586777; font-size: 13px; font-family: 'IBM Plex Sans', sans-serif; }
+.sns-sigpad-prompt { fill: #5b6b7c; font-size: 22px; font-family: 'IBM Plex Sans', sans-serif; }
+.sns-sigpad-actions { display: flex; gap: 0.5rem; }
+.sns-sigpad-btn { padding: 0.4rem 0.8rem; font-size: 0.78rem; }
+/* on a phone, or any touch screen, the small buttons and choices of the signing boxes are as tall as a thumb (44px), like the other buttons of the letter windows */
+@media (max-width: 640px), (pointer: coarse) {
+  .sns-sign-go, .sns-sigpad-btn, .sns-sig-small, .sns-sig-delete, .sns-sig-mode, .sns-sig-option { min-height: 2.75rem; }
+}

@@ -51,12 +51,34 @@ function pdfDate(date) {
 const FONT = { regular: 'F1', bold: 'F2', italic: 'F3' }
 const PICTURE = { logo: 'Im1', watermark: 'Im2', globe: 'Im3' }
 
+// A signature (Update 59): the pen's curves, drawn with a round pen. Each curve that bends towards a point (a quadratic curve) is written as the cubic curve
+// the PDF knows, which passes through the same points. q ... Q keeps the round pen from reaching the rules and lines drawn after it.
+function inkStream(it) {
+  let s = `q\n${rgb(it.stroke)} RG\n${num(it.width)} w\n1 J 1 j\n`
+  for (const path of it.paths) {
+    if (path.dot) { const [x, y] = path.dot; s += `${num(x)} ${num(y)} m ${num(x + 0.01)} ${num(y)} l S\n`; continue }
+    let cx = 0, cy = 0
+    for (const [c, ...n] of path.cmds) {
+      if (c === 'M') { s += `${num(n[0])} ${num(n[1])} m\n`; [cx, cy] = n }
+      else if (c === 'L') { s += `${num(n[0])} ${num(n[1])} l\n`; [cx, cy] = n }
+      else if (c === 'Q') {
+        const [qx, qy, x, y] = n
+        s += `${num(cx + (2 / 3) * (qx - cx))} ${num(cy + (2 / 3) * (qy - cy))} ${num(x + (2 / 3) * (qx - x))} ${num(y + (2 / 3) * (qy - y))} ${num(x)} ${num(y)} c\n`
+        cx = x; cy = y
+      }
+    }
+    s += 'S\n'
+  }
+  return `${s}Q\n`
+}
+
 function contentStream(items) {
   let s = ''
   for (const it of items) {
     if (it.kind === 'rect') s += `${rgb(it.fill)} rg\n${num(it.x)} ${num(it.y)} ${num(it.w)} ${num(it.h)} re f\n`
     else if (it.kind === 'line') s += `${rgb(it.stroke)} RG\n${num(it.width)} w\n${num(it.x1)} ${num(it.y1)} m ${num(it.x2)} ${num(it.y2)} l S\n`
     else if (it.kind === 'image') s += `q ${num(it.w)} 0 0 ${num(it.h)} ${num(it.x)} ${num(it.y)} cm /${PICTURE[it.id] || 'Im2'} Do Q\n`
+    else if (it.kind === 'ink') s += inkStream(it)
     else if (it.kind === 'text') s += `${rgb(it.fill)} rg\nBT /${FONT[it.font] || 'F1'} ${num(it.size)} Tf ${num(it.x)} ${num(it.y)} Td ${pdfText(it.text)} Tj ET\n`
   }
   return s

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { AlertTriangle, Eye, FileWarning, Mail, MailWarning, Plus, Send, Undo2 } from 'lucide-react'
-import { LEVEL_NAME, NATURE_LABEL, STATUS, longDate, lettersOf, nextLevel, warningLevel } from '../lib/warningLetter'
+import { AlertTriangle, Check, Eye, FileWarning, Mail, MailWarning, PenLine, Plus, Send, Undo2 } from 'lucide-react'
+import { LEVEL_NAME, NATURE_LABEL, STATUS, longDate, lettersOf, nextLevel, signingStatus, warningLevel } from '../lib/warningLetter'
 import { formatEatDateTimeComma } from '../lib/eat'
 import { emailNotSentText } from '../lib/letterApi'
 
@@ -41,7 +41,7 @@ export function WarningLetterBanner({ letters, onOpened }) {
           <FileWarning size={20} className="sns-letter-banner-icon" aria-hidden="true" />
           <div className="sns-letter-banner-text">
             <p className="sns-letter-banner-title">{unopened.length === 1 ? 'You have a warning letter from the Director' : `You have ${unopened.length} warning letters from the Director`}</p>
-            <p>{levelTitle(newest)}, dated {longDate(newest.letterDate)}. Please open it and read it. It stays in your profile under Warning letters.</p>
+            <p>{levelTitle(newest)}, dated {longDate(newest.letterDate)}. Please open it, read it and sign it to confirm that you received it. It stays in your profile under Warning letters.</p>
           </div>
           <button type="button" className="sns-btn-primary sns-letter-banner-btn" onClick={() => setViewingId(newest.id)} data-letter-open="true">Open the letter</button>
         </section>
@@ -53,6 +53,7 @@ export function WarningLetterBanner({ letters, onOpened }) {
 
 // ---- one letter in a list --------------------------------------------------------------------------------------------------------
 function LetterRow({ letter, today, forDirector, onView, onResend, onWithdraw, resending }) {
+  const sign = signingStatus(letter)
   const [asking, setAsking] = useState(false)
   const [reason, setReason] = useState('')
   const [problem, setProblem] = useState('')
@@ -77,6 +78,8 @@ function LetterRow({ letter, today, forDirector, onView, onResend, onWithdraw, r
           {state === 'in force' && <span className="sns-badge sns-badge-inforce" data-letter-inforce="true">In force until {longDate(letter.validUntil)}</span>}
           {state === 'expired' && <span className="sns-badge sns-badge-pending">Ended {longDate(letter.validUntil)}</span>}
           {state === 'withdrawn' && <span className="sns-badge sns-badge-role" data-letter-withdrawn-badge="true">Withdrawn</span>}
+          {!forDirector && sign.needsMember && <span className="sns-badge sns-badge-profile" data-letter-sign="waiting"><PenLine size={12} aria-hidden="true" /> Waiting for your signature</span>}
+          {!forDirector && sign.acknowledged && <span className="sns-badge sns-badge-signed" data-letter-sign="signed"><Check size={12} aria-hidden="true" /> Signed {longDate(sign.acknowledgedOn)}</span>}
         </div>
         <p className="sns-text-soft" style={{ fontSize: '0.76rem', marginTop: '0.15rem' }}>
           <span className="sns-mono">SNS/HR/WL/{letter.refYear}/{String(letter.refNo).padStart(3, '0')}</span> · Dated {longDate(letter.letterDate)}
@@ -91,11 +94,23 @@ function LetterRow({ letter, today, forDirector, onView, onResend, onWithdraw, r
                   ? <><MailWarning size={12} aria-hidden="true" /> {emailNotSentText(letter.emailError)}</>
                   : <><MailWarning size={12} aria-hidden="true" /> The email has not been sent</>}
             </li>
+            <li data-letter-director-sign={sign.directorSigned ? 'yes' : 'no'} className={sign.needsDirector ? 'sns-letter-fact-bad' : ''}>
+              <PenLine size={12} aria-hidden="true" />
+              {sign.directorSigned ? <>Signed by the Director{letter.directorSignedAt ? ` on ${when(letter.directorSignedAt)}` : ''}</> : <>Not signed by the Director yet</>}
+            </li>
+            <li data-letter-acknowledged={sign.acknowledged ? 'yes' : 'no'}>
+              <PenLine size={12} aria-hidden="true" />
+              {sign.acknowledged
+                ? <>Acknowledged by {letter.memberName.split(' ')[0] || 'the member'} on {longDate(sign.acknowledgedOn)} (received on {longDate(sign.receivedOn)})</>
+                : <>Not acknowledged by {letter.memberName.split(' ')[0] || 'the member'} yet</>}
+            </li>
             {letter.withdrawnAt && <li>Withdrawn on {when(letter.withdrawnAt)}. Reason: {letter.withdrawReason}</li>}
           </ul>
         )}
       </div>
       <div className="sns-letter-row-actions">
+        {!forDirector && sign.needsMember && <button type="button" className="sns-btn-primary" onClick={() => onView(letter, 'sign')} data-letter-sign-open="true"><PenLine size={15} aria-hidden="true" /> Sign it</button>}
+        {forDirector && sign.needsDirector && <button type="button" className="sns-btn-primary" onClick={() => onView(letter, 'sign')} data-letter-director-sign-open="true"><PenLine size={15} aria-hidden="true" /> Sign the letter</button>}
         <button type="button" className="sns-btn-secondary" onClick={() => onView(letter)} data-letter-view="true"><Eye size={15} aria-hidden="true" /> {forDirector ? 'View' : 'Open letter'}</button>
         {forDirector && !letter.withdrawnAt && !letter.emailedAt && (
           <button type="button" className="sns-btn-secondary" onClick={() => onResend(letter)} disabled={resending} data-letter-resend="true"><Send size={15} aria-hidden="true" /> {resending ? 'Sending…' : letter.emailError || letter.emailAttempts ? 'Send the email again' : 'Send the email'}</button>
@@ -124,6 +139,7 @@ function LetterRow({ letter, today, forDirector, onView, onResend, onWithdraw, r
 //   letters  the member's letters (the database lets them read only their own)
 export function MemberLetters({ letters, member, today, loaded = true, error = '', onOpened }) {
   const [viewingId, setViewingId] = useState(null)
+  const [startAt, setStartAt] = useState(undefined)               // 'sign': the letter opens at its signing box
   const mine = useMemo(() => lettersOf(letters, member.id), [letters, member.id])
   const level = warningLevel(mine, member.id, today)
   const viewing = viewingId == null ? null : mine.find((l) => l.id === viewingId) || null
@@ -139,8 +155,8 @@ export function MemberLetters({ letters, member, today, loaded = true, error = '
       {!loaded ? <p className="sns-text-soft" style={{ fontSize: '0.85rem' }}>Loading…</p>
         : error ? <p role="alert" className="sns-text-soft" style={{ fontSize: '0.85rem' }}>{error}</p>
         : mine.length === 0 ? <p className="sns-text-soft" style={{ fontSize: '0.85rem' }} data-no-letters="true">You have no warning letters.</p>
-        : <ul className="sns-letter-list">{mine.map((l) => <LetterRow key={l.id} letter={l} today={today} forDirector={false} onView={() => setViewingId(l.id)} />)}</ul>}
-      {viewing && <Suspense fallback={<Loading />}><LetterViewer letter={viewing} onClose={() => setViewingId(null)} onOpened={viewing.viewedAt ? undefined : onOpened} /></Suspense>}
+        : <ul className="sns-letter-list">{mine.map((l) => <LetterRow key={l.id} letter={l} today={today} forDirector={false} onView={(_l, intent) => { setStartAt(intent); setViewingId(l.id) }} />)}</ul>}
+      {viewing && <Suspense fallback={<Loading />}><LetterViewer letter={viewing} startAt={startAt} onClose={() => { setViewingId(null); setStartAt(undefined) }} onOpened={viewing.viewedAt ? undefined : onOpened} /></Suspense>}
     </div>
   )
 }
@@ -150,6 +166,7 @@ export function MemberLetters({ letters, member, today, loaded = true, error = '
 //   onIssue(member, payload) -> { ok, message?, letter?, email? }      onWithdraw(letter, reason) -> { ok, message? }      onResend(letter) -> { ok, message? }
 export function StaffLetters({ member, letters, today, loaded = true, error = '', canIssue = true, onIssue, onWithdraw, onResend }) {
   const [viewingId, setViewingId] = useState(null)
+  const [startAt, setStartAt] = useState(undefined)
   const [forming, setForming] = useState(false)
   const [resendingId, setResendingId] = useState(null)
   const mine = useMemo(() => lettersOf(letters, member.id), [letters, member.id])
@@ -175,8 +192,8 @@ export function StaffLetters({ member, letters, today, loaded = true, error = ''
       {!loaded ? <p className="sns-text-soft" style={{ fontSize: '0.85rem' }}>Loading…</p>
         : error ? <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{error}</p>
         : mine.length === 0 ? <p className="sns-text-soft" style={{ fontSize: '0.85rem' }} data-no-letters="true">No warning letters have been issued to {member.fullName}.</p>
-        : <ul className="sns-letter-list">{mine.map((l) => <LetterRow key={l.id} letter={l} today={today} forDirector onView={() => setViewingId(l.id)} onResend={resend} resending={resendingId === l.id} onWithdraw={onWithdraw} />)}</ul>}
-      {viewing && <Suspense fallback={<Loading />}><LetterViewer letter={viewing} onClose={() => setViewingId(null)} /></Suspense>}
+        : <ul className="sns-letter-list">{mine.map((l) => <LetterRow key={l.id} letter={l} today={today} forDirector onView={(_l, intent) => { setStartAt(intent); setViewingId(l.id) }} onResend={resend} resending={resendingId === l.id} onWithdraw={onWithdraw} />)}</ul>}
+      {viewing && <Suspense fallback={<Loading />}><LetterViewer letter={viewing} startAt={startAt} onClose={() => { setViewingId(null); setStartAt(undefined) }} /></Suspense>}
       {forming && <Suspense fallback={<Loading />}><WarningLetterForm member={member} letters={letters} today={today} onSubmit={(payload) => onIssue(member, payload)} onClose={() => setForming(false)} /></Suspense>}
     </div>
   )

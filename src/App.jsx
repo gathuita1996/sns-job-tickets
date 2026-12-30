@@ -14,6 +14,7 @@ import LeavePanel from './components/LeavePanel'
 import ContractCard from './components/ContractCard'
 import { ConductTab } from './components/CodeOfConduct'
 import { MemberLetters } from './components/WarningLetters'
+import { LetterSigningProvider, SignaturesProvider } from './components/SignaturesContext'
 import { COMMISSION_DEPARTMENTS } from './lib/helpers'
 import { isProfileIncompleteError } from './lib/profileComplete'
 import { tidyTitle } from './lib/jobTitles'
@@ -668,6 +669,31 @@ export default function App() {
     const { error } = await supabase.rpc('withdraw_warning_letter', { p_id: letter.id, p_reason: reason })
     if (error) return { ok: false, message: letterErrorMessage(error, 'The letter could not be withdrawn. Please try again.') }
     showToast('The letter was withdrawn.')
+    await refreshLetters()
+    return { ok: true }
+  }
+
+  // Signing a letter (Update 59). The member acknowledges that they received it (their signature and the day they acknowledge it; the day it was received is
+  // the day the email went, and the database fixes it), and the Director signs a letter that was issued without his signature. The database is the only
+  // thing that writes a signature on a letter: it checks the strokes, who is signing, that the letter is theirs and that nothing is signed twice.
+  // Both answer { ok, message? }. After a refusal the letters are read again, so a letter that was signed on another screen shows as signed.
+  async function handleAcknowledgeLetter(letter, signature, date) {
+    const { error } = await supabase.rpc('acknowledge_warning_letter', { p_id: letter.id, p_signature: signature, p_date: date })
+    if (error) {
+      await refreshLetters()
+      return { ok: false, message: letterErrorMessage(error, 'Your signature could not be added to the letter. Please try again.') }
+    }
+    showToast('Your signature and the date are on the letter.')
+    await refreshLetters()
+    return { ok: true }
+  }
+  async function handleSignLetter(letter, signature) {
+    const { error } = await supabase.rpc('sign_warning_letter', { p_id: letter.id, p_signature: signature })
+    if (error) {
+      await refreshLetters()
+      return { ok: false, message: letterErrorMessage(error, 'Your signature could not be added to the letter. Please try again.') }
+    }
+    showToast('Your signature is on the letter.')
     await refreshLetters()
     return { ok: true }
   }
@@ -1388,10 +1414,12 @@ export default function App() {
       onIssue: handleIssueRouter, onUndoReissue: handleUndoReissue, onMarkWorking: handleMarkRouterWorking, onLink: handleLinkRouters, onSetItems: handleSetRouterItems, onRefresh: handleRefreshStock },
   }
 
-  return (<>
+  return (<SignaturesProvider client={supabase} userId={currentUser.id}>
+    <LetterSigningProvider meId={currentUser.id} isDirector={currentUser.isDirector} acknowledge={handleAcknowledgeLetter} sign={handleSignLetter}>
     {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     {currentUser.role === 'admin'
       ? <AdminDashboard extras={extras} currentUser={currentUser} users={allUsers} jobs={jobs} customers={customers} expenses={expenses} stockItems={stockItems} stockIn={stockIn} stockOut={stockOut} places={places} visits={visits} onAddPlace={handleAddPlace} onRecordVisit={handleRecordVisit} onDeleteVisit={handleDeleteVisit} onSetPlaceActive={handleSetPlaceActive} onAssignEmployeeNumbers={handleAssignEmployeeNumbers} onDataChanged={handleDataChanged} onLogout={handleLogout} onAddJob={handleAddJob} onUpdateJob={handleUpdateJob} onDeleteJob={handleDeleteJob} onAssignJob={handleAssignJob} onPromote={handlePromote} onUpdateDepartment={handleUpdateDepartment} onUpdateProfile={handleUpdateProfile} accessCode={accessCode} onUpdateAccessCode={handleUpdateAccessCode} commissionRate={commissionRate} onUpdateCommissionRate={handleUpdateCommissionRate} onMarkCommissionPaid={handleMarkCommissionPaid} onUpdateCustomer={handleUpdateCustomer} onDeleteCustomer={handleDeleteCustomer} onMarkTransportPaid={handleMarkTransportPaid} onAddExpense={handleAddExpense} onAddService={handleAddService} onAttachReceipt={handleAttachReceipt} onApproveExpense={handleApproveExpense} onRejectExpense={handleRejectExpense} onMarkExpensePaid={handleMarkExpensePaid} onDeleteExpense={handleDeleteExpense} onViewReceipt={getReceiptUrl} onToggleTeamLead={handleToggleTeamLead} onSetDirector={handleSetDirector} onAddStockItem={handleAddStockItem} onUpdateStockItem={handleUpdateStockItem} onDeleteStockItem={handleDeleteStockItem} onAddStockIn={handleAddStockIn} onAddStockInBatch={handleAddStockInBatch} onAddStockOut={handleAddStockOut} />
       : <MemberDashboard extras={extras} currentUser={currentUser} jobs={jobs.filter((j) => j.memberId === currentUser.id)} customers={customers} customerIdsWithJobs={customerIdsWithJobs} expenses={expenses.filter((e) => e.submittedBy === currentUser.id)} memberNames={memberNames} places={places} visits={visits} onAddPlace={handleAddPlace} onRecordVisit={handleRecordVisit} onDeleteVisit={handleDeleteVisit} onLogout={handleLogout} onAddJob={handleAddJob} onUpdateJob={handleUpdateJob} onDeleteJob={handleDeleteJob} onAddCustomer={handleAddCustomer} onUpdateProfile={handleUpdateProfile} onAddExpense={handleAddExpense} onAttachReceipt={handleAttachReceipt} onDeleteExpense={handleDeleteExpense} onViewReceipt={getReceiptUrl} commissionRate={commissionRate} />}
-  </>)
+    </LetterSigningProvider>
+  </SignaturesProvider>)
 }
