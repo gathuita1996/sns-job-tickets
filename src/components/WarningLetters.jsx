@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { AlertTriangle, Eye, FileWarning, Mail, MailWarning, Plus, Send, Undo2 } from 'lucide-react'
 import { LEVEL_NAME, NATURE_LABEL, STATUS, longDate, lettersOf, nextLevel, warningLevel } from '../lib/warningLetter'
 import { formatEatDateTimeComma } from '../lib/eat'
+import { emailNotSentText } from '../lib/letterApi'
 
 // Warning letters (Update 55). Everything that shows a letter or a member's standing is here; the form and the window that shows a letter are
 // loaded only when they are opened (they carry the page layout and the pictures), so the rest of the app does not get heavier.
@@ -87,7 +88,7 @@ function LetterRow({ letter, today, forDirector, onView, onResend, onWithdraw, r
               {letter.emailedAt
                 ? <><Mail size={12} aria-hidden="true" /> Emailed{letter.emailTo ? ` to ${letter.emailTo}` : ''} on {when(letter.emailedAt)}</>
                 : letter.emailError
-                  ? <><MailWarning size={12} aria-hidden="true" /> The email was not sent: {letter.emailError}</>
+                  ? <><MailWarning size={12} aria-hidden="true" /> {emailNotSentText(letter.emailError)}</>
                   : <><MailWarning size={12} aria-hidden="true" /> The email has not been sent</>}
             </li>
             {letter.withdrawnAt && <li>Withdrawn on {when(letter.withdrawnAt)}. Reason: {letter.withdrawReason}</li>}

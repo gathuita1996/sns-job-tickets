@@ -64,10 +64,20 @@ Money that has been waiting since an earlier day is still unpaid, so it appears 
 
 1. Go to **resend.com** and create a free account. Use the email address that should receive the test emails (the Director's, if you can): see the note under point 3.
 2. **API Keys → Create API Key.** Name it `sns-late-payments`, give it **Sending access**, and press **Add**. Copy the key (it starts with `re_`) **now**; Resend shows it once. This is `RESEND_API_KEY`. Treat it like a password.
-3. **Recommended: your own sender address.** **Domains → Add Domain**, type your domain, add the DNS records Resend shows at the place that manages your domain, and press **Verify**. Then you can send from, for example, `Swahili Net Job Cards <alerts@yourdomain>` (`ALERT_EMAIL_FROM`, Step 2).
+3. **Recommended: your own sender address.** **Domains → Add Domain**, type your domain, add the DNS records Resend shows at the place that manages your domain, and press **Verify DNS Records** (click by click just below). Then you can send from, for example, `Swahili Net Solution <letters@swahilinetsolution.co.ke>` (`ALERT_EMAIL_FROM`, Step 2).
    - Without a verified domain, Resend only lets you send from its test address and **only to the email address your Resend account was opened with** (the error says *You can only send testing emails to your own email address*). That is enough if the Director's email is the one the Resend account was opened with.
 
 At the time of writing the free plan allows 100 emails a day and 3,000 a month. This sends at most one a day.
+
+### Verifying the domain in Resend, click by click
+
+A warning letter goes to the member's own address, so this is the step that makes it work (see "Update 55" below). You do it once. (Update 58 added these steps; Resend and your DNS host may word a button a little differently, but it is the same place.)
+
+1. In Resend open **Domains** and press **Add Domain**. Type `swahilinetsolution.co.ke`. Resend itself recommends a subdomain such as `mail.swahilinetsolution.co.ke`; either works. If you verify only a subdomain, the address in `ALERT_EMAIL_FROM` must be on that subdomain. If it asks for a region, any one will do.
+2. Open the domain and its **Records** tab. It lists the DNS records to add: usually TXT and MX records for SPF on `send`, and a TXT record for DKIM at `resend._domainkey`. A domain added after August 2026 may show CNAME records instead. Add whatever the tab shows, and skip a record marked for receiving mail: the app only sends.
+3. Add each record where the domain's DNS is managed: log in where you bought `swahilinetsolution.co.ke` (or at your web host) and look for "DNS", "Manage DNS" or "DNS zone". Copy and paste each record exactly. In the name box paste only the first part (`send`, `resend._domainkey`), not the whole name with your domain on the end: most DNS hosts add the domain themselves, and the whole name would double it. Use the priority Resend shows for an MX record and leave the TTL as it is. (If the domain's DNS is on Vercel, Resend's **Auto Configure** button does all of this for you.)
+4. Back in Resend press **Verify DNS Records**. The domain turns **Verified**, usually within 15 minutes and at most about 72 hours. If it stays pending, check every record against the **Records** tab: a doubled domain name is the usual slip, and where SPF has two records, both must be right.
+5. In Netlify add `ALERT_EMAIL_FROM` with the value `Swahili Net Solution <letters@swahilinetsolution.co.ke>` (any name before the @ will do, as long as the domain is the verified one; it does not need to be a real mailbox, because a reply goes to the Director's own address), **redeploy**, then open the member's page and press **Send the email again**.
 
 ---
 
@@ -79,7 +89,7 @@ At the time of writing the free plan allows 100 emails a day and 3,000 a month. 
 | --- | --- | --- |
 | `RESEND_API_KEY` | The key from Step 1. | yes |
 | `SUPABASE_SERVICE_ROLE_KEY` | Only if it is not there yet: Supabase → Project settings → API keys → the `service_role` key (or the "secret" key that starts `sb_secret_`). It bypasses the database's security rules, so it lives **only here**. | yes |
-| `ALERT_EMAIL_FROM` | Optional. The sender, for example `Swahili Net Job Cards <alerts@yourdomain>`. Without it the test sender `Swahili Net Solution <onboarding@resend.dev>` is used. | |
+| `ALERT_EMAIL_FROM` | Optional. The sender, for example `Swahili Net Solution <letters@swahilinetsolution.co.ke>` (an address on the domain you verified in Step 1). Without it the test sender `Swahili Net Solution <onboarding@resend.dev>` is used. | |
 | `ALERT_EMAIL_TO` | Optional. One or more addresses, separated by commas, instead of the Director's address from the app. The greeting then says just "Hello,". | |
 | `ALERT_APP_URL` | Optional. The address of your site, for the link at the bottom of the email, for example `https://snsjobcard.netlify.app`. Without it Netlify's own address for the site is used when it has one, otherwise the link line is left out. | |
 
@@ -142,7 +152,7 @@ When the Director issues a warning letter (**Staff**, open the member, **Issue a
 
 ### What it needs, on top of the settings above
 
-1. **A verified domain in Resend (this is the one that matters).** The late-payment email goes to the Director, who is usually the owner of the Resend account, so Resend's test sender is enough for it. A warning letter goes to **the member's own address**, and Resend only delivers to the account owner's address until your own domain is verified (the error is *You can only send testing emails to your own email address*). So: verify the domain (Step 1, point 3), and set `ALERT_EMAIL_FROM` to an address on it, for example `Swahili Net HR <hr@yourdomain>`.
+1. **A verified domain in Resend (this is the one that matters).** The late-payment email goes to the Director, who is usually the owner of the Resend account, so Resend's test sender is enough for it. A warning letter goes to **the member's own address**, and Resend only delivers to the account owner's address until your own domain is verified (the error is *You can only send testing emails to your own email address*). So: verify the domain (click by click under Step 1), and set `ALERT_EMAIL_FROM` to an address on it, for example `Swahili Net Solution <letters@swahilinetsolution.co.ke>`.
 2. **An email address on the member's account.** The letter is sent to the address in the member's profile as it is **now**: the one they signed up with, so every member has one. If a profile somehow has none, the page says "This member has no email address on their account, so the letter could not be emailed. It is still in the portal."
 3. **`SUPABASE_ANON_KEY`.** The public (anon) key, used only to check that the person asking is signed in and is the Director. **You normally do not need to add it:** the function also reads the `VITE_SUPABASE_ANON_KEY` the site is built with, which is already in Netlify. If the page says *Emailing letters is not set up yet. (missing: SUPABASE_ANON_KEY)*, add it (Supabase → Project settings → API keys → the `anon` / publishable key) and redeploy.
 4. **`RESEND_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY` and the Supabase address** are the ones from Step 2 above; nothing new.
@@ -190,7 +200,7 @@ The member's page shows the reason on the letter. Each one says what to do:
 
 | The page says | What to do |
 | --- | --- |
-| *Resend only delivers to the account owner until your own domain is verified ...* | Verify the domain in Resend and put an address on it in `ALERT_EMAIL_FROM` (Step 1, point 3 and Step 2), redeploy, then **Send the email again**. |
+| *Resend only delivers to the account owner until your own domain is verified ...* | Verify the domain in Resend and put an address on it in `ALERT_EMAIL_FROM` (click by click under Step 1, then Step 2), redeploy, then **Send the email again**. |
 | *Resend did not accept the API key (RESEND_API_KEY)* | The key is wrong, was removed, or has no Sending access. Make a new one, replace `RESEND_API_KEY`, redeploy, send again. |
 | *Resend could not be reached* | Wait a minute and press **Send the email again**. |
 | *This member has no email address on their account* | This should not happen, because the address is the one the person signed up with. Fill it in in Supabase (**Table Editor → profiles → email**), then press **Send the email again**. The letter is in the portal meanwhile. |

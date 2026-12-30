@@ -8,6 +8,7 @@
 //   * Resend's answers: a passing hiccup is tried again (once, with the same idempotency key), a real failure is reported in words the Director can act
 //     on, a repeat is harmless, and no secret ever reaches a response, a log line or the letter
 //   * the screen's call: signed-in token, the answer in plain words, never an exception
+//   * (Update 58) the words on the screen when the email did not go: every sentence said once, and advice that fits what happened
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -18,7 +19,7 @@ import { buildLetterFile } from '../src/lib/letterFile.js'
 import { buildLetterEmail, explainEmailFailure, handleLetterEmail, readLetterEmailConfig, REQUEST_TIMEOUT_MS } from '../netlify/lib/warningLetterEmail.mjs'
 import { RESEND_URL } from '../netlify/lib/lateAlert.mjs'
 import { DEFAULT_SENDER } from '../netlify/lib/alertConfig.mjs'
-import { EMAIL_ENDPOINT, EMAIL_TIMEOUT_MS, sendLetterEmail } from '../src/lib/letterApi.js'
+import { EMAIL_ENDPOINT, EMAIL_TIMEOUT_MS, emailNotSentText, letterEmailNotice, sendLetterEmail } from '../src/lib/letterApi.js'
 import handler from '../netlify/functions/warning-letter-email.mjs'
 
 let n = 0
@@ -470,6 +471,113 @@ await ok('every kind of answer becomes plain words and never an exception: a ref
   assert.deepEqual([slow.ok, slow.reason, slow.unknown], [false, 'timeout', true])
   assert.ok(/may still arrive/.test(slow.message), 'it says the email may still arrive, so the Director checks before sending again')
   assert.ok(EMAIL_TIMEOUT_MS >= 15000 && EMAIL_TIMEOUT_MS <= 30000)
+})
+
+// ======================================================================================================================
+// 8. the words on the screen when the email did not go (Update 58)
+// ======================================================================================================================
+// The box after a letter is issued said "The email was not sent. The email was not sent: Resend only delivers to the account owner ...", because the
+// server's reason already began with those words and the screen put them in front again; the member's page did the same with the result written on the letter.
+const times = (text, re) => (text.match(re) || []).length
+const WHY_403 = explainEmailFailure('The email was not sent. Resend answered 403: You can only send testing emails to your own email address')
+const NO_EMAIL = 'This member has no email address on their account, so the letter could not be emailed. It is still in the portal.'
+const NO_MEMBER = 'This person\'s account no longer exists, so there is nobody to email.'
+
+await ok('"The email was not sent" is said once, whatever the reason begins with (the case on the Director\'s screen: Resend refusing an address before the domain is verified)', () => {
+  assert.ok(/^The email was not sent: Resend only delivers to the account owner/.test(WHY_403), 'the server\'s reason begins with the sentence already')
+  const box = letterEmailNotice({ ok: false, reason: 'email_failed', message: WHY_403 }, 'Test')
+  assert.equal(times(box, /The email was not sent/g), 1)
+  assert.ok(box.startsWith('The email was not sent: Resend only delivers to the account owner until your own domain is verified.'))
+  assert.ok(box.endsWith('The letter is in the portal; you can send the email again from Test’s page.'))
+  // the member's page shows the result written on the letter, the same way
+  assert.equal(emailNotSentText(WHY_403), WHY_403)
+  assert.equal(emailNotSentText('The email was not sent. Resend answered 422: x'), 'The email was not sent. Resend answered 422: x')
+  assert.equal(emailNotSentText(emailNotSentText(WHY_403)), WHY_403, 'saying it again changes nothing')
+})
+
+await ok('a reason that does not begin with the sentence gets it once, as before (": " on the member\'s page, ". " in the box)', () => {
+  assert.equal(emailNotSentText(NO_EMAIL), `The email was not sent: ${NO_EMAIL}`)
+  assert.equal(emailNotSentText(NO_EMAIL, '. '), `The email was not sent. ${NO_EMAIL}`)
+  for (const nothing of ['', '   ', null, undefined]) assert.equal(emailNotSentText(nothing), 'The email was not sent.')
+  assert.equal(letterEmailNotice({ ok: false, reason: 'signin', message: 'Please sign in again.' }, 'Test'), 'The email was not sent. Please sign in again. The letter is in the portal; you can send the email again from Test’s page.')
+  assert.equal(
+    letterEmailNotice({ ok: false, reason: 'not_configured', message: 'Emailing letters is not set up yet. (missing: RESEND_API_KEY)' }, 'Test'),
+    'The email was not sent. Emailing letters is not set up yet. (missing: RESEND_API_KEY) The letter is in the portal; you can send the email again from Test’s page.',
+    'the words of the first message the Director saw are the same as before')
+})
+
+await ok('every answer sendLetterEmail can give reads well in the box: each sentence once, no gaps or double stops, and advice that fits what happened', async () => {
+  const slow = await sendLetterEmail(client(), 5, { timeoutMs: 20, fetchImpl: (url, init) => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))) })
+  const answers = {
+    refused: await sendLetterEmail(client(), 5, { fetchImpl: reply(502, { ok: false, reason: 'email_failed', message: WHY_403 }) }),
+    keyRefused: await sendLetterEmail(client(), 5, { fetchImpl: reply(502, { ok: false, reason: 'email_failed', message: explainEmailFailure('The email was not sent. Resend answered 401: API key is invalid') }) }),
+    busy: await sendLetterEmail(client(), 5, { fetchImpl: reply(502, { ok: false, reason: 'email_failed', message: explainEmailFailure('The email was not sent. Resend could not be reached') }) }),
+    other: await sendLetterEmail(client(), 5, { fetchImpl: reply(502, { ok: false, reason: 'email_failed', message: explainEmailFailure('The email was not sent. Resend answered 422: invalid to') }) }),
+    notSet: await sendLetterEmail(client(), 5, { fetchImpl: reply(503, { ok: false, reason: 'not_configured', message: 'Emailing letters is not set up yet.', missing: ['RESEND_API_KEY'] }) }),
+    absent: await sendLetterEmail(client(), 5, { fetchImpl: reply(404, null, '<html>Not found</html>') }),
+    page: await sendLetterEmail(client(), 5, { fetchImpl: reply(502, null, '<html>Bad gateway</html>') }),
+    database: await sendLetterEmail(client(), 5, { fetchImpl: reply(503, { ok: false, reason: 'server_error', message: 'The database could not be reached. Please try again.' }) }),
+    signedOut: await sendLetterEmail(client(null), 5, { fetchImpl: reply(200, {}) }),
+    noEmail: await sendLetterEmail(client(), 5, { fetchImpl: reply(422, { ok: false, reason: 'no_email', message: NO_EMAIL }) }),
+    noMember: await sendLetterEmail(client(), 5, { fetchImpl: reply(409, { ok: false, reason: 'no_member', message: NO_MEMBER }) }),
+    down: await sendLetterEmail(client(), 5, { fetchImpl: async () => { throw new TypeError('Failed to fetch') } }),
+    slow,
+  }
+  for (const [kind, answer] of Object.entries(answers)) {
+    assert.equal(answer.ok, false, kind)
+    const box = letterEmailNotice(answer, 'Test')
+    assert.ok(times(box, /The email was not sent/gi) <= 1, `${kind}: "The email was not sent" once at the most: ${box}`)
+    assert.ok(times(box, /in the portal/gi) <= 1, `${kind}: "in the portal" once at the most: ${box}`)
+    assert.ok(!/ {2}|\.\.|\. \./.test(box), `${kind}: no double space or double stop: ${box}`)
+    assert.ok(/[.)]$/.test(box) && /^[A-Z]/.test(box), `${kind}: a whole sentence: ${box}`)
+    if (answer.unknown) {
+      // nobody knows whether it went: not "was not sent", and the Director looks at the member's page before sending again
+      assert.ok(!/was not sent/i.test(box) && /Look at Test’s page before you send the email again\.$/.test(box) && !/you can send the email again/i.test(box), `${kind}: ${box}`)
+    } else if (answer.reason === 'no_email' || answer.reason === 'no_member') {
+      assert.ok(!/send the email again/i.test(box) && /in the portal/.test(box), `${kind}: sending again would not help, and the letter is in the portal: ${box}`)
+    } else {
+      assert.ok(/send the email again from Test’s page\.$/.test(box), `${kind}: ${box}`)
+    }
+  }
+  assert.deepEqual(['down', 'slow'].map((k) => answers[k].unknown), [true, true])
+  assert.ok(/may still arrive/.test(letterEmailNotice(answers.slow, 'Test')), 'a slow answer still says the email may arrive')
+})
+
+await ok('without a first name the box says "the member"; without any result it still says something plain', () => {
+  assert.ok(/from the member’s page\.$/.test(letterEmailNotice({ ok: false, reason: 'failed', message: 'Please try again in a minute.' }, '')))
+  assert.ok(/Look at the member’s page/.test(letterEmailNotice({ ok: false, reason: 'timeout', unknown: true, message: 'The email is taking too long.' }, undefined)))
+  assert.equal(letterEmailNotice(undefined, 'Test'), 'The email was not sent. The letter is in the portal; you can send the email again from Test’s page.')
+  assert.equal(letterEmailNotice({ ok: false, unknown: true }, 'Test'), 'It is not known whether the email went. The letter is in the portal. Look at Test’s page before you send the email again.')
+})
+
+await ok('both screens take these words from letterApi, and neither writes "The email was not sent" in front of the server\'s words any more', () => {
+  const code = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  const form = code(read('src/components/WarningLetterForm.jsx'))
+  const page = code(read('src/components/WarningLetters.jsx'))
+  assert.match(form, /import \{ letterEmailNotice \} from '\.\.\/lib\/letterApi'/)
+  assert.match(form, /<span>\{letterEmailNotice\(done\.email, member\.fullName\.split\(' '\)\[0\]\)\}<\/span>/)
+  assert.match(page, /import \{ emailNotSentText \} from '\.\.\/lib\/letterApi'/)
+  assert.match(page, /\{emailNotSentText\(letter\.emailError\)\}/)
+  for (const [where, source] of [['the box after a letter is issued', form], ['the member\'s page', page]]) {
+    assert.ok(!/The email was not sent[.:]? ?\{/.test(source), `${where} does not put the sentence in front of the server's words`)
+  }
+})
+
+await ok('the setup guide takes the Director through verifying the domain, click by click, and what to put in ALERT_EMAIL_FROM', () => {
+  const guide = read('EMAIL-ALERT-SETUP.md')
+  const start = guide.indexOf('### Verifying the domain in Resend, click by click')
+  assert.ok(start > 0, 'the section is in the guide')
+  const steps = guide.slice(start, guide.indexOf('\n---', start))
+  for (const [what, re] of [
+    ['to open Domains and press Add Domain', /\*\*Domains\*\*[\s\S]*?\*\*Add Domain\*\*/],
+    ['the company\'s own domain', /`swahilinetsolution\.co\.ke`/],
+    ['the Records tab', /\*\*Records\*\*/],
+    ['where the DNS is managed', /DNS zone/],
+    ['to paste only the first part of the name, not the whole name with the domain at the end', /paste only the first part/],
+    ['to press Verify DNS Records', /\*\*Verify DNS Records\*\*/],
+    ['what to put in ALERT_EMAIL_FROM: an address on the verified domain', /`ALERT_EMAIL_FROM` with the value `Swahili Net Solution <letters@swahilinetsolution\.co\.ke>`/],
+    ['to redeploy and then press Send the email again', /\*\*redeploy\*\*[\s\S]*?\*\*Send the email again\*\*/],
+  ]) assert.ok(re.test(steps), `the guide says ${what}`)
 })
 
 console.log(`${n} letter email checks passed`)

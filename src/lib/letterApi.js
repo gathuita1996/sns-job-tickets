@@ -5,6 +5,7 @@
 //   sendLetterEmail(client, letterId, { fetchImpl })
 //        -> { ok: true, to, emailedAt }
 //         | { ok: false, reason, message, unknown? }      unknown: true when no answer came back, so it is not known whether the email went
+//   emailNotSentText(why), letterEmailNotice(result, firstName)      the words for an email that did not go, each sentence said once (Update 58)
 export const EMAIL_ENDPOINT = '/.netlify/functions/warning-letter-email'
 export const EMAIL_TIMEOUT_MS = 20000
 
@@ -42,4 +43,37 @@ export async function sendLetterEmail(client, letterId, { fetchImpl, endpoint = 
     const timedOut = err && err.name === 'AbortError'
     return { ok: false, reason: timedOut ? 'timeout' : 'network', unknown: true, message: timedOut ? 'The email is taking too long. It may still arrive, so check before sending it again.' : 'The email could not be sent: check the internet connection.' }
   } finally { if (timer) clearTimeout(timer) }
+}
+
+// ---- The words on the screen when the email did not go (Update 58) ---------------------------------------------------------------------------
+// What the server answers, and what it writes on the letter, usually begins with "The email was not sent" already ("The email was not sent: Resend
+// only delivers to the account owner ..."). A screen that put those words in front of them again said them twice. So the sentence is said once, here,
+// whatever the reason begins with, and the two screens (the box after a letter is issued, and the member's page) take their words from these.
+const NOT_SENT = /^\s*The email (?:was not|could not be) sent\b/i
+const IN_PORTAL = /in the portal/i
+// the reasons for which sending the email again would not help: the person, or the address, is not there
+const NO_RESEND = new Set(['no_email', 'no_member'])
+const endsAsSentence = (text) => (/[.!?)]$/.test(text) ? text : `${text}.`)
+
+// "The email was not sent" and then why. When the why already begins with that sentence it is given back as it is. `join` is what goes between
+// the two when they are put together (": " on the member's page, ". " in the box, as they were).
+export function emailNotSentText(why, join = ': ') {
+  const text = String(why == null ? '' : why).trim()
+  if (!text) return 'The email was not sent.'
+  return NOT_SENT.test(text) ? text : `The email was not sent${join}${text}`
+}
+
+// What the Director reads in the box after a letter is issued and its email did not go. `result` is what sendLetterEmail answered.
+export function letterEmailNotice(result, firstName) {
+  const r = result || {}
+  const name = String(firstName || '').trim() || 'the member'
+  const message = String(r.message || '').trim()
+  // Nothing came back (too slow, or the connection went): nobody knows whether it went, so the box does not say that it did not.
+  if (r.unknown) return `${endsAsSentence(message || 'It is not known whether the email went')} The letter is in the portal. Look at ${name}’s page before you send the email again.`
+  const said = endsAsSentence(emailNotSentText(message, '. '))
+  const inPortal = IN_PORTAL.test(said)
+  if (NO_RESEND.has(r.reason)) return inPortal ? said : `${said} The letter is in the portal.`
+  return inPortal
+    ? `${said} You can send the email again from ${name}’s page.`
+    : `${said} The letter is in the portal; you can send the email again from ${name}’s page.`
 }

@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, FileWarning, X } from 'lucide-react'
 import LetterPreview from './LetterPreview'
 import { prepareLetter } from '../lib/letterFile'
+import { letterEmailNotice } from '../lib/letterApi'
 import { SMALLEST, WARNING_LETTER_MAX_PAGES, describeLayout } from '../lib/letterLayout'
 import {
   ATT_NOT, DAYS_RANGE, DELIVERY, JOB_TITLE_OTHER, LEVEL_NAME, LIMITS, MONTHS_CHOICES, NATURES, NATURE_ISSUE, NATURE_LABEL, OPTION_LETTER, SUPPORT,
@@ -308,7 +309,7 @@ export default function WarningLetterForm({ member, letters, today, onSubmit, on
             {done.email && !done.email.ok && (
               <p className="flex items-start gap-2" data-wl-email="failed" role="alert" style={{ fontSize: '0.86rem', color: 'var(--danger)' }}>
                 <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
-                <span>The email was not sent. {done.email.message} The letter is in the portal; you can send the email again from {member.fullName.split(' ')[0]}’s page.</span>
+                <span>{letterEmailNotice(done.email, member.fullName.split(' ')[0])}</span>
               </p>
             )}
             <div style={{ marginTop: '1.2rem' }}><button type="button" ref={doneRef} className="sns-btn-primary" onClick={onClose} data-wl-done-button="true">Done</button></div>
